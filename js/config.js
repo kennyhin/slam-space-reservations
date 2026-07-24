@@ -1,7 +1,8 @@
 // ============================================================
 // config.js — Edit this file to configure the site
 // ============================================================
-// This is the only file you need to update for your setup.
+// Most settings are still edited here. Reservable spaces now use this list
+// as the default fallback and can be managed from admin.html.
 // Change the values below to match your Google project.
 // ============================================================
 
@@ -25,9 +26,9 @@ const CONFIG = {
   ALLOWED_DOMAIN: 'slamnv.org',
 
   // ----------------------------------------------------------
-  // 4. Reservable spaces
-  //    Add or remove spaces here. calendarId comes from
-  //    Google Calendar → Settings → Calendar ID field.
+  // 4. Default reservable spaces
+  //    These are used until admin-managed locations are saved.
+  //    calendarId comes from Google Calendar → Settings → Calendar ID.
   // ----------------------------------------------------------
   SPACES: [
     {

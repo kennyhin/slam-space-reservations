@@ -14,12 +14,20 @@ const SPACE_LABELS = {
   'kinder-playground': 'Kinder Playground'
 };
 
+const SPACE_COLORS = {
+  'cafegym':           '#E31837',
+  'es-turf':           '#8CC63F',
+  'kinder-playground': '#2D3748'
+};
+
 const SHEET_NAME     = 'Reservations';
 const ALLOWED_DOMAIN = 'slamnv.org';
 const ADMIN_EMAIL    = 'kenny.hin@slamnv.org';
 const DAYS_AHEAD     = 90;
 const ADMIN_PAGE_URL = 'https://kennyhin.github.io/slam-space-reservations/admin.html';
 const SITE_URL       = 'https://kennyhin.github.io/slam-space-reservations/';
+const SPACE_SETTINGS_KEY = 'SPACE_SETTINGS';
+const NOTIFICATION_SETTINGS_KEY = 'SPACE_NOTIFICATION_EMAILS';
 
 // Admin password auth (used by admin.html — no Google token required for admin routes)
 const ADMIN_KEY    = 'slam123';
@@ -85,6 +93,9 @@ function doGet(e) {
     if (action === 'approveRow')        return approveRowApi(e.parameter);
     if (action === 'denyRow')           return denyRowApi(e.parameter);
     if (action === 'sendConflictEmail') return sendConflictEmailApi(e.parameter);
+    if (action === 'getSpaces')         return getSpacesApi(e);
+    if (action === 'getSpaceSettings')  return getSpaceSettingsApi(e);
+    if (action === 'getNotificationSettings') return getNotificationSettingsApi(e);
     if (action === 'getHolidays')       return getHolidaysApi(e);
     return jsonResp({ error: 'Invalid action' });
   } catch (err) {
@@ -100,6 +111,8 @@ function doPost(e) {
     if (data.action === 'approveRow')        return approveRowApi(data);
     if (data.action === 'denyRow')           return denyRowApi(data);
     if (data.action === 'sendConflictEmail') return sendConflictEmailApi(data);
+    if (data.action === 'saveSpaceSettings') return saveSpaceSettingsApi(data);
+    if (data.action === 'saveNotificationSettings') return saveNotificationSettingsApi(data);
 
     // Default: teacher form submission
     return handleFormSubmission(data);
@@ -189,7 +202,7 @@ function handleFormSubmission(data) {
     savedCount++;
   }
 
-  var spaceName        = SPACE_LABELS[data.space] || data.space;
+  var spaceName        = getSpaceLabel(data.space);
   var entriesFormatted = '';
   for (var j = 0; j < savedRowIds.length; j++) {
     var saved = savedRowIds[j];
@@ -295,7 +308,7 @@ function handleFormSubmission(data) {
     { url: ADMIN_PAGE_URL, label: 'Review Requests →' },
     { url: ssUrl,          label: 'View Spreadsheet' }
   ]);
-  MailApp.sendEmail({ to: ADMIN_EMAIL, subject: adminSubject, body: adminEmail.body, htmlBody: adminEmail.htmlBody });
+  MailApp.sendEmail({ to: getNotificationRecipients(data.space), subject: adminSubject, body: adminEmail.body, htmlBody: adminEmail.htmlBody });
 
   return jsonResp({ success: true, saved: savedCount, conflicts: conflictCount, skippedHolidays: skippedHolidays });
 }
@@ -321,8 +334,10 @@ function getEvents(e) {
   }
 
   var events = [];
-  Object.keys(CALENDAR_IDS).forEach(function(spaceId) {
-    var cal = CalendarApp.getCalendarById(CALENDAR_IDS[spaceId]);
+  getSpaceSettings().forEach(function(space) {
+    var spaceId = space.id;
+    if (!space.calendarId) return;
+    var cal = CalendarApp.getCalendarById(space.calendarId);
     if (!cal) return;
     var raw = cal.getEvents(now, to);
     for (var i = 0; i < raw.length; i++) {
@@ -401,7 +416,7 @@ function getPendingRows(e) {
       gradeLevel:    r[COL.GRADE_LEVEL    - 1],
       purpose:       r[COL.PURPOSE        - 1],
       spaceId:       r[COL.SPACE          - 1],
-      spaceName:     SPACE_LABELS[r[COL.SPACE - 1]] || r[COL.SPACE - 1],
+      spaceName:     getSpaceLabel(r[COL.SPACE - 1]),
       date:          dateStr,
       startTime:     normalizeTime(r[COL.START_TIME - 1]),
       endTime:       normalizeTime(r[COL.END_TIME   - 1]),
@@ -455,7 +470,8 @@ function approveRowApi(data) {
   var endDt   = parseDateTime(row.date, row.endTime);
   var calNote = '';
   try {
-    var cal = CalendarApp.getCalendarById(CALENDAR_IDS[row.spaceId]);
+    var calId = getCalendarId(row.spaceId);
+    var cal = calId ? CalendarApp.getCalendarById(calId) : null;
     if (cal) {
       var evt = cal.createEvent(
         row.spaceName + ' — ' + row.teacherName + ' (' + row.gradeLevel + ')',
@@ -596,17 +612,235 @@ function sendConflictEmailApi(data) {
 }
 
 // ============================================================
+// ADMIN API — SPACE SETTINGS
+// ============================================================
+
+function getSpacesApi(e) {
+  var token = (e && e.parameter && e.parameter.token) ? String(e.parameter.token) : '';
+  var key   = (e && e.parameter && e.parameter.adminKey)   ? String(e.parameter.adminKey)   : '';
+  var email = (e && e.parameter && e.parameter.adminEmail) ? String(e.parameter.adminEmail) : '';
+  var ok = (key && email) ? verifyAdminKey(key, email) : verifyToken(token).valid;
+  if (!ok) return jsonResp({ error: 'Unauthorized' });
+
+  return jsonResp({
+    success: true,
+    spaces: getSpaceSettings().map(function(space) {
+      return {
+        id: space.id,
+        label: space.label,
+        color: space.color
+      };
+    })
+  });
+}
+
+function getSpaceSettingsApi(e) {
+  var key   = (e && e.parameter && e.parameter.adminKey)   ? String(e.parameter.adminKey)   : '';
+  var email = (e && e.parameter && e.parameter.adminEmail) ? String(e.parameter.adminEmail) : '';
+  if (!verifyAdminKey(key, email)) return jsonResp({ error: 'Unauthorized' });
+
+  return jsonResp({
+    success: true,
+    spaces: getSpaceSettings()
+  });
+}
+
+function saveSpaceSettingsApi(data) {
+  if (!verifyAdminKey(data.adminKey, data.adminEmail)) return jsonResp({ error: 'Unauthorized' });
+
+  var spaces = normalizeSpaceSettings(data.spaces || []);
+  if (!spaces.length) return jsonResp({ error: 'At least one location is required.' });
+
+  PropertiesService.getScriptProperties()
+    .setProperty(SPACE_SETTINGS_KEY, JSON.stringify(spaces));
+
+  return jsonResp({ success: true, spaces: spaces });
+}
+
+function getDefaultSpaces() {
+  return Object.keys(CALENDAR_IDS).map(function(spaceId) {
+    return {
+      id: spaceId,
+      label: SPACE_LABELS[spaceId] || spaceId,
+      color: SPACE_COLORS[spaceId] || '#888B8D',
+      calendarId: CALENDAR_IDS[spaceId] || '',
+      notificationEmails: ADMIN_EMAIL
+    };
+  });
+}
+
+function getSpaceSettings() {
+  var defaults = getDefaultSpaces();
+  var legacyNotifications = getLegacyNotificationSettings();
+  defaults.forEach(function(space) {
+    if (legacyNotifications[space.id]) space.notificationEmails = legacyNotifications[space.id];
+  });
+
+  try {
+    var raw = PropertiesService.getScriptProperties().getProperty(SPACE_SETTINGS_KEY);
+    if (!raw) return defaults;
+    var saved = normalizeSpaceSettings(JSON.parse(raw));
+    return saved.length ? saved : defaults;
+  } catch (err) {
+    return defaults;
+  }
+}
+
+function normalizeSpaceSettings(spaces) {
+  var seen = {};
+  var cleaned = [];
+  if (!Array.isArray(spaces)) return cleaned;
+
+  spaces.forEach(function(space) {
+    var label = String(space && space.label || '').trim();
+    var id = String(space && space.id || '').trim().toLowerCase();
+    if (!id && label) id = slugifySpaceId(label);
+    id = slugifySpaceId(id);
+    if (!id || !label || seen[id]) return;
+
+    var color = String(space.color || '').trim();
+    if (!/^#[0-9a-fA-F]{6}$/.test(color)) color = '#888B8D';
+
+    cleaned.push({
+      id: id,
+      label: label,
+      color: color,
+      calendarId: String(space.calendarId || '').trim(),
+      notificationEmails: normalizeEmailList(space.notificationEmails || space.notificationEmail || '').join(', ')
+    });
+    seen[id] = true;
+  });
+
+  return cleaned;
+}
+
+function slugifySpaceId(value) {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+function getSpaceById(spaceId) {
+  var spaces = getSpaceSettings();
+  for (var i = 0; i < spaces.length; i++) {
+    if (spaces[i].id === spaceId) return spaces[i];
+  }
+  return null;
+}
+
+function getSpaceLabel(spaceId) {
+  var space = getSpaceById(spaceId);
+  return space ? space.label : (SPACE_LABELS[spaceId] || spaceId);
+}
+
+function getCalendarId(spaceId) {
+  var space = getSpaceById(spaceId);
+  return space ? space.calendarId : (CALENDAR_IDS[spaceId] || '');
+}
+
+// ============================================================
+// ADMIN API — NOTIFICATION SETTINGS
+// ============================================================
+
+function getNotificationSettingsApi(e) {
+  var key   = (e && e.parameter && e.parameter.adminKey)   ? String(e.parameter.adminKey)   : '';
+  var email = (e && e.parameter && e.parameter.adminEmail) ? String(e.parameter.adminEmail) : '';
+  if (!verifyAdminKey(key, email)) return jsonResp({ error: 'Unauthorized' });
+
+  return jsonResp({
+    success: true,
+    settings: getNotificationSettings()
+  });
+}
+
+function saveNotificationSettingsApi(data) {
+  if (!verifyAdminKey(data.adminKey, data.adminEmail)) return jsonResp({ error: 'Unauthorized' });
+
+  var incoming = data.settings || {};
+  var spaces = getSpaceSettings();
+  spaces.forEach(function(space) {
+    space.notificationEmails = normalizeEmailList(incoming[space.id]).join(', ');
+  });
+
+  PropertiesService.getScriptProperties()
+    .setProperty(SPACE_SETTINGS_KEY, JSON.stringify(spaces));
+
+  return jsonResp({ success: true, settings: getNotificationSettings() });
+}
+
+function getNotificationSettings() {
+  var defaults = {};
+  getSpaceSettings().forEach(function(space) {
+    var emails = normalizeEmailList(space.notificationEmails);
+    defaults[space.id] = emails.length ? emails.join(', ') : ADMIN_EMAIL;
+  });
+  return defaults;
+}
+
+function getLegacyNotificationSettings() {
+  var settings = {};
+  try {
+    var raw = PropertiesService.getScriptProperties().getProperty(NOTIFICATION_SETTINGS_KEY);
+    if (!raw) return settings;
+    var saved = JSON.parse(raw);
+    Object.keys(saved).forEach(function(spaceId) {
+      var emails = normalizeEmailList(saved[spaceId]);
+      if (emails.length) settings[spaceId] = emails.join(', ');
+    });
+  } catch (err) {}
+  return settings;
+}
+
+function getNotificationRecipients(spaceId) {
+  var settings = getNotificationSettings();
+  var emails = normalizeEmailList(settings[spaceId]);
+  if (!emails.length) emails = [ADMIN_EMAIL];
+  return emails.join(',');
+}
+
+function normalizeEmailList(value) {
+  if (!value) return [];
+  var raw = Array.isArray(value) ? value.join(',') : String(value);
+  var seen = {};
+  var emails = [];
+  raw.split(/[,\n;]/).forEach(function(item) {
+    var email = String(item || '').trim().toLowerCase();
+    if (!email) return;
+    if (email.indexOf('@') === -1) return;
+    if (seen[email]) return;
+    seen[email] = true;
+    emails.push(email);
+  });
+  return emails;
+}
+
+function getNotificationAdminEmails() {
+  var admins = {};
+  ADMIN_EMAILS.forEach(function(email) { admins[String(email).toLowerCase()] = true; });
+  var settings = getNotificationSettings();
+  Object.keys(settings).forEach(function(spaceId) {
+    normalizeEmailList(settings[spaceId]).forEach(function(email) {
+      admins[email] = true;
+    });
+  });
+  return Object.keys(admins);
+}
+
+// ============================================================
 // AUTH & SHARED HELPERS
 // ============================================================
 
 function isAdmin(email) {
-  return email === ADMIN_EMAIL;
+  var normalized = String(email || '').toLowerCase();
+  if (!normalized.endsWith('@' + ALLOWED_DOMAIN)) return false;
+  return getNotificationAdminEmails().indexOf(normalized) !== -1;
 }
 
 function verifyAdminKey(key, email) {
   if (!key || !email) return false;
   if (key !== ADMIN_KEY) return false;
-  return ADMIN_EMAILS.indexOf(email) !== -1;
+  return isAdmin(email);
 }
 
 function verifyToken(token) {
@@ -695,7 +929,7 @@ function findRowById(sheet, rowId) {
         gradeLevel:    r[COL.GRADE_LEVEL     - 1],
         purpose:       r[COL.PURPOSE         - 1],
         spaceId:       r[COL.SPACE           - 1],
-        spaceName:     SPACE_LABELS[r[COL.SPACE - 1]] || r[COL.SPACE - 1],
+        spaceName:     getSpaceLabel(r[COL.SPACE - 1]),
         date:          normalizeDate(r[COL.DATE       - 1]),
         startTime:     normalizeTime(r[COL.START_TIME - 1]),
         endTime:       normalizeTime(r[COL.END_TIME   - 1]),
@@ -714,7 +948,7 @@ function findRowById(sheet, rowId) {
 
 function checkConflict(spaceId, dateStr, startTimeStr, endTimeStr) {
   try {
-    var calId = CALENDAR_IDS[spaceId];
+    var calId = getCalendarId(spaceId);
     if (!calId) return null;
     var cal    = CalendarApp.getCalendarById(calId);
     if (!cal)  return null;
@@ -740,13 +974,15 @@ function getOtherSpaceEventsOnDate(excludeSpaceId, dateStr) {
   try {
     var startDt = new Date(dateStr + 'T00:00:00');
     var endDt   = new Date(dateStr + 'T23:59:59');
-    Object.keys(CALENDAR_IDS).forEach(function(spaceId) {
+    getSpaceSettings().forEach(function(space) {
+      var spaceId = space.id;
       if (spaceId === excludeSpaceId) return;
-      var cal = CalendarApp.getCalendarById(CALENDAR_IDS[spaceId]);
+      if (!space.calendarId) return;
+      var cal = CalendarApp.getCalendarById(space.calendarId);
       if (!cal) return;
       var events = cal.getEvents(startDt, endDt);
       if (events.length === 0) return;
-      var label = SPACE_LABELS[spaceId] || spaceId;
+      var label = space.label || getSpaceLabel(spaceId);
       var names = events.map(function(ev) {
         var s    = ev.getStartTime();
         var h    = s.getHours(), m = s.getMinutes();
@@ -801,7 +1037,7 @@ function handleApproval(sheet, row) {
   var gradeLevel   = rowData[COL.GRADE_LEVEL   - 1];
   var purpose      = rowData[COL.PURPOSE       - 1];
   var spaceId      = rowData[COL.SPACE         - 1];
-  var spaceName    = SPACE_LABELS[spaceId] || spaceId;
+  var spaceName    = getSpaceLabel(spaceId);
   var dateStr      = normalizeDate(rowData[COL.DATE       - 1]);
   var startTimeStr = normalizeTime(rowData[COL.START_TIME - 1]);
   var endTimeStr   = normalizeTime(rowData[COL.END_TIME   - 1]);
@@ -815,7 +1051,7 @@ function handleApproval(sheet, row) {
     if (nc.getValue() === '' || nc.getValue() === false) nc.insertCheckboxes();
     nc.setValue(false).setBackground('#FEE2E2');
     MailApp.sendEmail({
-      to: ADMIN_EMAIL,
+      to: getNotificationRecipients(spaceId),
       subject: '⚠️ Approval Blocked — Conflict on ' + spaceName + ' (' + formatDateLong(dateStr) + ')',
       body: 'Approval blocked for ' + teacherName + '\'s reservation.\n\nConflicts with: ' + conflict
     });
@@ -824,7 +1060,8 @@ function handleApproval(sheet, row) {
 
   var calNote = '';
   try {
-    var cal = CalendarApp.getCalendarById(CALENDAR_IDS[spaceId]);
+    var calId = getCalendarId(spaceId);
+    var cal = calId ? CalendarApp.getCalendarById(calId) : null;
     if (cal) {
       var evt = cal.createEvent(
         spaceName + ' — ' + teacherName + ' (' + gradeLevel + ')',
@@ -863,7 +1100,7 @@ function handleConflictNotification(sheet, row) {
   var teacherEmail  = rowData[COL.SUBMITTED_BY   - 1];
   var teacherName   = rowData[COL.TEACHER_NAME   - 1];
   var spaceId       = rowData[COL.SPACE          - 1];
-  var spaceName     = SPACE_LABELS[spaceId] || spaceId;
+  var spaceName     = getSpaceLabel(spaceId);
   var dateStr       = normalizeDate(rowData[COL.DATE       - 1]);
   var startTimeStr  = normalizeTime(rowData[COL.START_TIME - 1]);
   var endTimeStr    = normalizeTime(rowData[COL.END_TIME   - 1]);

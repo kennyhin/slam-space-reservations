@@ -10,6 +10,7 @@
   <link href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.9/index.global.min.css" rel="stylesheet" />
   <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.9/index.global.min.js"></script>
   <script src="js/config.js"></script>
+  <script src="js/spaces.js"></script>
 
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -190,8 +191,23 @@
     .routing-label { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; }
     .routing-input { width: 100%; padding: 10px 12px; border: 1.5px solid var(--border); border-radius: 7px; font-family: 'Barlow', sans-serif; font-size: 14px; color: var(--text); outline: none; transition: border-color 0.15s; }
     .routing-input:focus { border-color: var(--red); }
+    .location-manager { display: flex; flex-direction: column; gap: 12px; }
+    .location-row { border: 1.5px solid var(--border); border-radius: 10px; padding: 12px; background: #F9FAFB; }
+    .location-row-top { display: grid; grid-template-columns: 1fr 110px auto; gap: 10px; align-items: center; margin-bottom: 10px; }
+    .location-row-bottom { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    @media (max-width: 680px) {
+      .location-row-top, .location-row-bottom { grid-template-columns: 1fr; }
+    }
+    .location-field label { display: block; font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+    .location-input { width: 100%; padding: 9px 11px; border: 1.5px solid var(--border); border-radius: 7px; font-family: 'Barlow', sans-serif; font-size: 13px; color: var(--text); outline: none; }
+    .location-input:focus { border-color: var(--red); }
+    .location-color { height: 39px; padding: 4px; cursor: pointer; }
+    .btn-remove-location { align-self: end; background: #fff; border: 1.5px solid #FECACA; color: #B91C1C; border-radius: 7px; padding: 9px 11px; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+    .btn-remove-location:hover { background: #FEF2F2; }
     .routing-actions { display: flex; align-items: center; gap: 10px; justify-content: flex-end; margin-top: 14px; }
     .routing-status { font-size: 13px; color: var(--muted); }
+    .btn-add-location { margin-right: auto; background: #fff; color: var(--text); border: 1.5px solid var(--border); border-radius: 7px; padding: 9px 14px; font-family: 'Barlow Condensed', sans-serif; font-size: 14px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer; }
+    .btn-add-location:hover { border-color: #9CA3AF; }
     .btn-save-routing { background: var(--red); color: #fff; border: none; border-radius: 7px; padding: 9px 16px; font-family: 'Barlow Condensed', sans-serif; font-size: 14px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer; }
     .btn-save-routing:disabled { opacity: 0.45; cursor: default; }
 
@@ -446,16 +462,17 @@
   <div class="settings-card" id="routing-settings-card">
     <div class="settings-header">
       <div>
-        <div class="settings-title">Notification Routing</div>
-        <div class="settings-subtitle">Choose who receives new reservation emails for each location. Use commas for multiple emails.</div>
+        <div class="settings-title">Locations & Notification Routing</div>
+        <div class="settings-subtitle">Add reservation locations, paste their Google Calendar IDs, pick colors, and choose who receives new request emails.</div>
       </div>
-      <button type="button" class="settings-toggle" id="routing-toggle" onclick="toggleRoutingSettings()">Manage</button>
+      <button type="button" class="settings-toggle" id="routing-toggle" onclick="toggleRoutingSettings()">Manage Locations</button>
     </div>
-    <form id="routing-form" onsubmit="saveNotificationSettings(event)">
-      <div class="routing-grid" id="routing-grid"></div>
+    <form id="routing-form" onsubmit="saveLocationSettings(event)">
+      <div class="location-manager" id="location-manager"></div>
       <div class="routing-actions">
+        <button type="button" class="btn-add-location" onclick="addLocationRow()">+ Add Location</button>
         <span class="routing-status" id="routing-status"></span>
-        <button type="submit" class="btn-save-routing" id="btn-save-routing">Save Routing</button>
+        <button type="submit" class="btn-save-routing" id="btn-save-routing">Save Locations</button>
       </div>
     </form>
   </div>
@@ -584,7 +601,7 @@ let actionDone   = false;
 let allRows      = [];
 let activeTab    = 'review';
 let activeFilter = null;  // null = no filter, or a status string
-let notificationSettings = {};
+let managedSpaces = [];
 const _groupData      = {};  // groupId → row array, populated during renderList
 const groupSelections = {};  // groupId → Set of selected rowIds
 
@@ -659,7 +676,8 @@ async function loadDashboard() {
     const json = await res.json();
     if (json.error) { showError('Error', json.error); return; }
     allRows = json.rows || [];
-    await loadNotificationSettings();
+    managedSpaces = await SpaceStore.loadAdmin(adminSession);
+    SpaceStore.syncMaps(SPACE_COLORS, SPACE_NAMES);
     hide('loading-screen');
     renderDashboard();
     show('dashboard-screen');
@@ -692,31 +710,46 @@ function renderDashboard() {
   document.getElementById('tab-all-count').textContent    = allRows.length;
 
   renderList(getFilteredRows());
-  renderNotificationSettings();
+  renderLocationSettings();
 }
 
-async function loadNotificationSettings() {
-  try {
-    const res = await apiGet({ action: 'getNotificationSettings' });
-    const json = await res.json();
-    if (json.error) return;
-    notificationSettings = json.settings || {};
-  } catch(e) {
-    notificationSettings = {};
-  }
-}
-
-function renderNotificationSettings() {
-  const grid = document.getElementById('routing-grid');
-  if (!grid) return;
-  grid.innerHTML = CONFIG.SPACES.map(space => {
-    const value = notificationSettings[space.id] || 'kenny.hin@slamnv.org';
+function renderLocationSettings() {
+  const manager = document.getElementById('location-manager');
+  if (!manager) return;
+  managedSpaces = (CONFIG.SPACES || []).map(space => ({
+    id: space.id,
+    label: space.label,
+    color: space.color || '#888B8D',
+    calendarId: space.calendarId || '',
+    notificationEmails: space.notificationEmails || 'kenny.hin@slamnv.org'
+  }));
+  manager.innerHTML = managedSpaces.map((space, index) => {
+    const canRemove = managedSpaces.length > 1;
     return `
-      <label class="routing-label" for="routing-${esc(space.id)}">
-        <span class="req-space-dot" style="background:${space.color}"></span>${esc(space.label)}
-      </label>
-      <input class="routing-input" id="routing-${esc(space.id)}" data-space-id="${esc(space.id)}"
-        type="text" value="${esc(value)}" placeholder="email@slamnv.org, another@slamnv.org" />`;
+      <div class="location-row" data-location-index="${index}">
+        <div class="location-row-top">
+          <div class="location-field">
+            <label>Location Name</label>
+            <input class="location-input" data-field="label" value="${esc(space.label)}" placeholder="e.g. HS Gym" oninput="updateLocationSlug(${index})" required />
+          </div>
+          <div class="location-field">
+            <label>Color</label>
+            <input class="location-input location-color" data-field="color" type="color" value="${esc(space.color)}" />
+          </div>
+          <button type="button" class="btn-remove-location" onclick="removeLocationRow(${index})" ${canRemove ? '' : 'disabled'}>Remove</button>
+        </div>
+        <div class="location-row-bottom">
+          <div class="location-field">
+            <label>Google Calendar ID</label>
+            <input class="location-input" data-field="calendarId" value="${esc(space.calendarId)}" placeholder="Paste calendar ID from Google Calendar settings" required />
+          </div>
+          <div class="location-field">
+            <label>Notification Emails</label>
+            <input class="location-input" data-field="notificationEmails" value="${esc(space.notificationEmails)}" placeholder="email@slamnv.org, another@slamnv.org" />
+          </div>
+        </div>
+        <input type="hidden" data-field="id" value="${esc(space.id)}" />
+      </div>`;
   }).join('');
 }
 
@@ -725,17 +758,70 @@ function toggleRoutingSettings() {
   const btn  = document.getElementById('routing-toggle');
   const open = form.style.display === 'block';
   form.style.display = open ? 'none' : 'block';
-  btn.textContent = open ? 'Manage' : 'Hide';
+  btn.textContent = open ? 'Manage Locations' : 'Hide';
 }
 
-async function saveNotificationSettings(e) {
+function addLocationRow() {
+  managedSpaces = collectLocationRows();
+  managedSpaces.push({
+    id: '',
+    label: '',
+    color: '#888B8D',
+    calendarId: '',
+    notificationEmails: 'kenny.hin@slamnv.org'
+  });
+  CONFIG.SPACES = managedSpaces;
+  renderLocationSettings();
+  const rows = document.querySelectorAll('.location-row');
+  const last = rows[rows.length - 1];
+  if (last) last.querySelector('[data-field="label"]').focus();
+}
+
+function removeLocationRow(index) {
+  managedSpaces = collectLocationRows();
+  if (managedSpaces.length <= 1) return;
+  if (!confirm('Remove this location from future reservation options? Existing reservation rows will stay in the sheet.')) return;
+  managedSpaces.splice(index, 1);
+  CONFIG.SPACES = managedSpaces;
+  renderLocationSettings();
+}
+
+function updateLocationSlug(index) {
+  const row = document.querySelector(`.location-row[data-location-index="${index}"]`);
+  if (!row) return;
+  const idInput = row.querySelector('[data-field="id"]');
+  if (!idInput || idInput.value) return;
+  const label = row.querySelector('[data-field="label"]').value;
+  idInput.value = slugifyLocation(label);
+}
+
+function collectLocationRows() {
+  return Array.from(document.querySelectorAll('.location-row')).map(row => {
+    const get = field => (row.querySelector(`[data-field="${field}"]`) || {}).value || '';
+    const label = get('label').trim();
+    return {
+      id: get('id').trim() || slugifyLocation(label),
+      label,
+      color: get('color').trim() || '#888B8D',
+      calendarId: get('calendarId').trim(),
+      notificationEmails: get('notificationEmails').trim()
+    };
+  });
+}
+
+function slugifyLocation(value) {
+  return String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
+async function saveLocationSettings(e) {
   e.preventDefault();
   const btn = document.getElementById('btn-save-routing');
   const status = document.getElementById('routing-status');
-  const settings = {};
-  document.querySelectorAll('.routing-input').forEach(input => {
-    settings[input.dataset.spaceId] = input.value.trim();
-  });
+  const spaces = collectLocationRows();
+  if (spaces.some(space => !space.label || !space.calendarId)) {
+    status.textContent = 'Each location needs a name and calendar ID.';
+    return;
+  }
 
   btn.disabled = true;
   status.textContent = 'Saving...';
@@ -744,10 +830,10 @@ async function saveNotificationSettings(e) {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain' },
       body: JSON.stringify({
-        action: 'saveNotificationSettings',
+        action: 'saveSpaceSettings',
         adminKey: 'slam123',
         adminEmail: adminSession.email,
-        settings
+        spaces
       })
     });
     const json = await res.json();
@@ -756,8 +842,10 @@ async function saveNotificationSettings(e) {
       btn.disabled = false;
       return;
     }
-    notificationSettings = json.settings || settings;
-    renderNotificationSettings();
+    managedSpaces = json.spaces || spaces;
+    CONFIG.SPACES = managedSpaces;
+    SpaceStore.syncMaps(SPACE_COLORS, SPACE_NAMES);
+    renderLocationSettings();
     status.textContent = 'Saved.';
     setTimeout(() => { status.textContent = ''; }, 2500);
   } catch(err) {

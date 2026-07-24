@@ -141,11 +141,12 @@
   <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.10/index.global.min.js"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="js/config.js"></script>
+  <script src="js/spaces.js"></script>
   <script src="js/auth.js"></script>
   <script src="js/calendar.js"></script>
 
   <script>
-    function showSite(user) {
+    async function showSite(user) {
       document.getElementById('auth-overlay').classList.add('hidden');
       document.getElementById('site-header').style.display = '';
       document.getElementById('main-content').style.display = '';
@@ -156,8 +157,11 @@
       else avatar.style.display = 'none';
       document.getElementById('user-name').textContent = user.given_name || user.name;
 
+      await SpaceStore.loadPublic(Auth.getToken());
+
       // Build sidebar legend
       const legend = document.getElementById('sidebar-legend');
+      legend.innerHTML = '';
       CONFIG.SPACES.forEach(s => {
         const item = document.createElement('div');
         item.className = 'sidebar-legend-item';
