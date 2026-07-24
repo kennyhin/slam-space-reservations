@@ -21,12 +21,28 @@ const SpaceStore = {
     if (!adminSession || !adminSession.email) return CONFIG.SPACES || [];
     try {
       const url = CONFIG.SCRIPT_URL +
-        '?action=getSpaceSettings' +
+        '?action=getSpaces' +
         '&adminKey=' + encodeURIComponent('slam123') +
         '&adminEmail=' + encodeURIComponent(adminSession.email);
       const res = await fetch(url);
       const json = await res.json();
       if (json.error || !Array.isArray(json.spaces)) return CONFIG.SPACES || [];
+      CONFIG.SPACES = json.spaces;
+    } catch(e) {}
+    return CONFIG.SPACES || [];
+  },
+
+  async loadLocationSettings(adminSession, locationPin) {
+    if (!adminSession || !adminSession.email || !locationPin) return null;
+    try {
+      const url = CONFIG.SCRIPT_URL +
+        '?action=getSpaceSettings' +
+        '&adminKey=' + encodeURIComponent('slam123') +
+        '&adminEmail=' + encodeURIComponent(adminSession.email) +
+        '&locationPin=' + encodeURIComponent(locationPin);
+      const res = await fetch(url);
+      const json = await res.json();
+      if (json.error || !Array.isArray(json.spaces)) return { error: json.error || 'Could not load locations.' };
       CONFIG.SPACES = json.spaces.map(space => ({
         id: space.id,
         label: space.label,
@@ -34,8 +50,9 @@ const SpaceStore = {
         calendarId: space.calendarId || '',
         notificationEmails: space.notificationEmails || ''
       }));
+      return CONFIG.SPACES;
     } catch(e) {}
-    return CONFIG.SPACES || [];
+    return { error: 'Could not load locations.' };
   },
 
   syncMaps(targetColors, targetNames) {

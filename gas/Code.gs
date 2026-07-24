@@ -28,6 +28,7 @@ const ADMIN_PAGE_URL = 'https://kennyhin.github.io/slam-space-reservations/admin
 const SITE_URL       = 'https://kennyhin.github.io/slam-space-reservations/';
 const SPACE_SETTINGS_KEY = 'SPACE_SETTINGS';
 const NOTIFICATION_SETTINGS_KEY = 'SPACE_NOTIFICATION_EMAILS';
+const LOCATION_SETTINGS_PIN = '530';
 
 // Admin password auth (used by admin.html — no Google token required for admin routes)
 const ADMIN_KEY    = 'slam123';
@@ -638,6 +639,7 @@ function getSpaceSettingsApi(e) {
   var key   = (e && e.parameter && e.parameter.adminKey)   ? String(e.parameter.adminKey)   : '';
   var email = (e && e.parameter && e.parameter.adminEmail) ? String(e.parameter.adminEmail) : '';
   if (!verifyAdminKey(key, email)) return jsonResp({ error: 'Unauthorized' });
+  if (!verifyLocationPin(e && e.parameter && e.parameter.locationPin)) return jsonResp({ error: 'Invalid location manager PIN' });
 
   return jsonResp({
     success: true,
@@ -647,6 +649,7 @@ function getSpaceSettingsApi(e) {
 
 function saveSpaceSettingsApi(data) {
   if (!verifyAdminKey(data.adminKey, data.adminEmail)) return jsonResp({ error: 'Unauthorized' });
+  if (!verifyLocationPin(data.locationPin)) return jsonResp({ error: 'Invalid location manager PIN' });
 
   var spaces = normalizeSpaceSettings(data.spaces || []);
   if (!spaces.length) return jsonResp({ error: 'At least one location is required.' });
@@ -721,6 +724,10 @@ function slugifySpaceId(value) {
     .replace(/^-+|-+$/g, '');
 }
 
+function verifyLocationPin(pin) {
+  return String(pin || '') === LOCATION_SETTINGS_PIN;
+}
+
 function getSpaceById(spaceId) {
   var spaces = getSpaceSettings();
   for (var i = 0; i < spaces.length; i++) {
@@ -747,6 +754,7 @@ function getNotificationSettingsApi(e) {
   var key   = (e && e.parameter && e.parameter.adminKey)   ? String(e.parameter.adminKey)   : '';
   var email = (e && e.parameter && e.parameter.adminEmail) ? String(e.parameter.adminEmail) : '';
   if (!verifyAdminKey(key, email)) return jsonResp({ error: 'Unauthorized' });
+  if (!verifyLocationPin(e && e.parameter && e.parameter.locationPin)) return jsonResp({ error: 'Invalid location manager PIN' });
 
   return jsonResp({
     success: true,
@@ -756,6 +764,7 @@ function getNotificationSettingsApi(e) {
 
 function saveNotificationSettingsApi(data) {
   if (!verifyAdminKey(data.adminKey, data.adminEmail)) return jsonResp({ error: 'Unauthorized' });
+  if (!verifyLocationPin(data.locationPin)) return jsonResp({ error: 'Invalid location manager PIN' });
 
   var incoming = data.settings || {};
   var spaces = getSpaceSettings();
