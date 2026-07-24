@@ -178,6 +178,23 @@
     .btn-view-cal { display: inline-flex; align-items: center; gap: 6px; font-family: 'Barlow Condensed', sans-serif; font-size: 13px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); text-decoration: none; padding: 6px 12px; border: 1px solid var(--border); border-radius: 6px; transition: color 0.15s, border-color 0.15s; }
     .btn-view-cal:hover { color: var(--text); border-color: #9CA3AF; }
 
+    .settings-card { background: var(--card); border: 1.5px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 20px; }
+    .settings-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
+    .settings-title { font-family: 'Barlow Condensed', sans-serif; font-size: 16px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+    .settings-subtitle { font-size: 13px; color: var(--muted); line-height: 1.4; margin-top: 2px; }
+    .settings-toggle { background: none; border: 1.5px solid var(--border); border-radius: 6px; padding: 6px 12px; font-family: 'Barlow Condensed', sans-serif; font-size: 13px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); cursor: pointer; white-space: nowrap; }
+    .settings-toggle:hover { border-color: #9CA3AF; color: var(--text); }
+    #routing-form { display: none; border-top: 1px solid var(--border); padding-top: 14px; }
+    .routing-grid { display: grid; grid-template-columns: 150px 1fr; gap: 10px 14px; align-items: center; }
+    @media (max-width: 580px) { .routing-grid { grid-template-columns: 1fr; } }
+    .routing-label { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; }
+    .routing-input { width: 100%; padding: 10px 12px; border: 1.5px solid var(--border); border-radius: 7px; font-family: 'Barlow', sans-serif; font-size: 14px; color: var(--text); outline: none; transition: border-color 0.15s; }
+    .routing-input:focus { border-color: var(--red); }
+    .routing-actions { display: flex; align-items: center; gap: 10px; justify-content: flex-end; margin-top: 14px; }
+    .routing-status { font-size: 13px; color: var(--muted); }
+    .btn-save-routing { background: var(--red); color: #fff; border: none; border-radius: 7px; padding: 9px 16px; font-family: 'Barlow Condensed', sans-serif; font-size: 14px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer; }
+    .btn-save-routing:disabled { opacity: 0.45; cursor: default; }
+
     .dash-tabs { display: flex; border-bottom: 2px solid var(--border); margin-bottom: 16px; }
     .dash-tab {
       background: none;
@@ -426,6 +443,22 @@
     <a class="btn-view-cal" href="https://kennyhin.github.io/slam-space-reservations/" target="_blank">📅 View Calendar</a>
   </div>
   <div class="dash-stats" id="dash-stats"></div>
+  <div class="settings-card" id="routing-settings-card">
+    <div class="settings-header">
+      <div>
+        <div class="settings-title">Notification Routing</div>
+        <div class="settings-subtitle">Choose who receives new reservation emails for each location. Use commas for multiple emails.</div>
+      </div>
+      <button type="button" class="settings-toggle" id="routing-toggle" onclick="toggleRoutingSettings()">Manage</button>
+    </div>
+    <form id="routing-form" onsubmit="saveNotificationSettings(event)">
+      <div class="routing-grid" id="routing-grid"></div>
+      <div class="routing-actions">
+        <span class="routing-status" id="routing-status"></span>
+        <button type="submit" class="btn-save-routing" id="btn-save-routing">Save Routing</button>
+      </div>
+    </form>
+  </div>
   <div class="dash-tabs">
     <button class="dash-tab active" id="tab-review" onclick="switchTab('review')">
       Needs Review (<span id="tab-review-count">0</span>)
@@ -551,6 +584,7 @@ let actionDone   = false;
 let allRows      = [];
 let activeTab    = 'review';
 let activeFilter = null;  // null = no filter, or a status string
+let notificationSettings = {};
 const _groupData      = {};  // groupId → row array, populated during renderList
 const groupSelections = {};  // groupId → Set of selected rowIds
 
@@ -574,9 +608,10 @@ function handleLogin(e) {
   const email    = document.getElementById('login-email').value.trim().toLowerCase();
   const password = document.getElementById('login-password').value;
   const match    = ALLOWED_ADMINS.find(a => a.email.toLowerCase() === email);
-  if (!match)                    { showAuthError('This email is not authorized for admin access.'); return; }
+  const allowedDomain = (CONFIG.ALLOWED_DOMAIN || 'slamnv.org').toLowerCase();
+  if (!email.endsWith('@' + allowedDomain)) { showAuthError('Please use your @' + allowedDomain + ' email.'); return; }
   if (password !== ADMIN_PASSWORD) { showAuthError('Incorrect password. Please try again.'); return; }
-  adminSession = { email: match.email, name: match.name };
+  adminSession = { email, name: match ? match.name : email };
   sessionStorage.setItem('slam_admin', JSON.stringify(adminSession));
   hide('auth-screen');
   showAdminHeader();
@@ -624,6 +659,7 @@ async function loadDashboard() {
     const json = await res.json();
     if (json.error) { showError('Error', json.error); return; }
     allRows = json.rows || [];
+    await loadNotificationSettings();
     hide('loading-screen');
     renderDashboard();
     show('dashboard-screen');
@@ -656,6 +692,78 @@ function renderDashboard() {
   document.getElementById('tab-all-count').textContent    = allRows.length;
 
   renderList(getFilteredRows());
+  renderNotificationSettings();
+}
+
+async function loadNotificationSettings() {
+  try {
+    const res = await apiGet({ action: 'getNotificationSettings' });
+    const json = await res.json();
+    if (json.error) return;
+    notificationSettings = json.settings || {};
+  } catch(e) {
+    notificationSettings = {};
+  }
+}
+
+function renderNotificationSettings() {
+  const grid = document.getElementById('routing-grid');
+  if (!grid) return;
+  grid.innerHTML = CONFIG.SPACES.map(space => {
+    const value = notificationSettings[space.id] || 'kenny.hin@slamnv.org';
+    return `
+      <label class="routing-label" for="routing-${esc(space.id)}">
+        <span class="req-space-dot" style="background:${space.color}"></span>${esc(space.label)}
+      </label>
+      <input class="routing-input" id="routing-${esc(space.id)}" data-space-id="${esc(space.id)}"
+        type="text" value="${esc(value)}" placeholder="email@slamnv.org, another@slamnv.org" />`;
+  }).join('');
+}
+
+function toggleRoutingSettings() {
+  const form = document.getElementById('routing-form');
+  const btn  = document.getElementById('routing-toggle');
+  const open = form.style.display === 'block';
+  form.style.display = open ? 'none' : 'block';
+  btn.textContent = open ? 'Manage' : 'Hide';
+}
+
+async function saveNotificationSettings(e) {
+  e.preventDefault();
+  const btn = document.getElementById('btn-save-routing');
+  const status = document.getElementById('routing-status');
+  const settings = {};
+  document.querySelectorAll('.routing-input').forEach(input => {
+    settings[input.dataset.spaceId] = input.value.trim();
+  });
+
+  btn.disabled = true;
+  status.textContent = 'Saving...';
+  try {
+    const res = await fetch(CONFIG.SCRIPT_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({
+        action: 'saveNotificationSettings',
+        adminKey: 'slam123',
+        adminEmail: adminSession.email,
+        settings
+      })
+    });
+    const json = await res.json();
+    if (json.error) {
+      status.textContent = 'Error: ' + json.error;
+      btn.disabled = false;
+      return;
+    }
+    notificationSettings = json.settings || settings;
+    renderNotificationSettings();
+    status.textContent = 'Saved.';
+    setTimeout(() => { status.textContent = ''; }, 2500);
+  } catch(err) {
+    status.textContent = 'Could not save. Please try again.';
+  }
+  btn.disabled = false;
 }
 
 function getReviewRows() {
