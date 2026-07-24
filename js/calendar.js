@@ -97,9 +97,23 @@ const CalendarView = {
       },
       initialView: this._isMobile() ? 'dayGridMonth' : 'timeGridFiveDays',
       headerToolbar: {
-        left:   'prev,next today',
+        left:   '',
         center: 'title',
-        right:  'timeGridFiveDays,dayGridMonth,listWeek',
+        right:  'timeGridFiveDays,dayGridMonth,listWeek subPrev,subToday,subNext',
+      },
+      customButtons: {
+        subPrev: {
+          text: '← previous',
+          click: () => this.calendar.prev(),
+        },
+        subToday: {
+          text: 'today',
+          click: () => this.calendar.today(),
+        },
+        subNext: {
+          text: 'next →',
+          click: () => this.calendar.next(),
+        },
       },
       buttonText: {
         today: 'Today',
