@@ -34,6 +34,18 @@ const LOCATION_SETTINGS_PIN = '530';
 const ADMIN_KEY    = 'slam123';
 const ADMIN_EMAILS = ['kenny.hin@slamnv.org'];  // Add more emails here to grant access
 
+// Always invited on approved calendar events for Cafegym, ES Turf, and Kinder Playground
+const CALENDAR_INVITE_GUESTS = [
+  'victoria.hernandez@slamnv.org',
+  'cynthia.garcia@slamnv.org',
+  'teresa.myro@slamnv.org'
+];
+const CALENDAR_INVITE_SPACES = {
+  'cafegym': true,
+  'es-turf': true,
+  'kinder-playground': true
+};
+
 // Column index map (1-based)
 const COL = {
   TIMESTAMP:       1,
@@ -480,11 +492,7 @@ function approveRowApi(data) {
         { description: 'Purpose: ' + row.purpose + '\nRequested by: ' + row.teacherEmail }
       );
       evt.addGuest(row.teacherEmail);
-      if (row.spaceId === 'cafegym') {
-        evt.addGuest('victoria.hernandez@slamnv.org');
-        evt.addGuest('cynthia.garcia@slamnv.org');
-        evt.addGuest('kenny.hin@slamnv.org');
-      }
+      addSpaceInviteGuests(evt, row.spaceId);
     }
   } catch (err) {
     calNote = 'Calendar event could not be created automatically: ' + err.message;
@@ -744,6 +752,13 @@ function getSpaceLabel(spaceId) {
 function getCalendarId(spaceId) {
   var space = getSpaceById(spaceId);
   return space ? space.calendarId : (CALENDAR_IDS[spaceId] || '');
+}
+
+function addSpaceInviteGuests(evt, spaceId) {
+  if (!evt || !CALENDAR_INVITE_SPACES[spaceId]) return;
+  CALENDAR_INVITE_GUESTS.forEach(function(email) {
+    evt.addGuest(email);
+  });
 }
 
 // ============================================================
@@ -1078,11 +1093,7 @@ function handleApproval(sheet, row) {
         { description: 'Purpose: ' + purpose + '\nRequested by: ' + teacherEmail }
       );
       evt.addGuest(teacherEmail);
-      if (spaceId === 'cafegym') {
-        evt.addGuest('victoria.hernandez@slamnv.org');
-        evt.addGuest('cynthia.garcia@slamnv.org');
-        evt.addGuest('kenny.hin@slamnv.org');
-      }
+      addSpaceInviteGuests(evt, spaceId);
     }
   } catch (err) { calNote = err.message; }
 
