@@ -25,6 +25,25 @@ const LoginUI = {
         this.loginAdmin();
       });
     }
+
+    const eyeBtn = document.getElementById('btn-toggle-password');
+    if (eyeBtn) {
+      eyeBtn.addEventListener('click', () => this.togglePassword());
+    }
+  },
+
+  togglePassword() {
+    const input = document.getElementById('admin-password');
+    const btn = document.getElementById('btn-toggle-password');
+    if (!input || !btn) return;
+    const showing = input.type === 'text';
+    input.type = showing ? 'password' : 'text';
+    const openIcon = btn.querySelector('.eye-open');
+    const closedIcon = btn.querySelector('.eye-closed');
+    if (openIcon) openIcon.hidden = !showing;
+    if (closedIcon) closedIcon.hidden = showing;
+    btn.setAttribute('aria-label', showing ? 'Show password' : 'Hide password');
+    btn.title = showing ? 'Show password' : 'Hide password';
   },
 
   _syncRole() {
