@@ -607,7 +607,7 @@ const REQUEST_COLOR = '#7C3AED';  // purple — distinct from all three space co
 const ALLOWED_ADMINS = [
   { email: 'kenny.hin@slamnv.org', name: 'Kenny Hin' },
 ];
-const ADMIN_PASSWORD = 'slam123';
+const ADMIN_PASSWORD = (typeof CONFIG !== 'undefined' && CONFIG.ADMIN_PASSWORD) ? CONFIG.ADMIN_PASSWORD : 'slam123';
 
 let adminSession = null;  // { email, name }
 let rowData      = null;

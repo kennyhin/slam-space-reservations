@@ -8,12 +8,14 @@
 const Auth = {
   token: null,
   user: null,
+  _expectedEmail: null,
 
   // ----------------------------------------------------------
   // Call this on every page load.
   // onSuccess(user) is called if user is already signed in.
   // onNeedSignIn() is called if sign-in is required.
   // onWrongDomain(email) is called if domain doesn't match.
+  // onEmailMismatch(actual, expected) when confirm email differs.
   // ----------------------------------------------------------
   init(callbacks) {
     this._callbacks = callbacks;
@@ -27,31 +29,48 @@ const Auth = {
       return;
     }
 
-    // Initialize Google Identity Services
+    // Initialize Google Identity Services (no auto prompt)
     google.accounts.id.initialize({
       client_id: CONFIG.GOOGLE_CLIENT_ID,
       callback: (response) => this._handleCredential(response),
-      auto_select: true,
-      cancel_on_tap_outside: false,
+      auto_select: false,
+      cancel_on_tap_outside: true,
     });
 
-    // Render the sign-in button into #google-signin-btn
-    google.accounts.id.renderButton(
-      document.getElementById('google-signin-btn'),
-      {
+    // Render fallback Google button (hidden until needed)
+    const btnEl = document.getElementById('google-signin-btn');
+    if (btnEl) {
+      google.accounts.id.renderButton(btnEl, {
         theme: 'filled_black',
         size: 'large',
         text: 'signin_with',
-        shape: 'pill',
+        shape: 'rectangular',
         logo_alignment: 'center',
-        width: 280,
-      }
-    );
-
-    // Prompt the One Tap flow
-    google.accounts.id.prompt();
+        width: 320,
+      });
+    }
 
     callbacks.onNeedSignIn();
+  },
+
+  setExpectedEmail(email) {
+    this._expectedEmail = (email || '').trim().toLowerCase() || null;
+  },
+
+  // ----------------------------------------------------------
+  // Start Google confirmation (One Tap / account picker)
+  // ----------------------------------------------------------
+  promptSignIn({ onFallback } = {}) {
+    if (!window.google?.accounts?.id) {
+      if (typeof onFallback === 'function') onFallback();
+      return;
+    }
+
+    google.accounts.id.prompt((notification) => {
+      if (notification.isNotDisplayed() || notification.isSkippedMoment()) {
+        if (typeof onFallback === 'function') onFallback();
+      }
+    });
   },
 
   // ----------------------------------------------------------
@@ -59,9 +78,15 @@ const Auth = {
   // ----------------------------------------------------------
   _handleCredential(response) {
     const payload = this._parseJwt(response.credential);
+    const email = (payload.email || '').toLowerCase();
 
-    if (!payload.email.endsWith('@' + CONFIG.ALLOWED_DOMAIN)) {
-      this._callbacks.onWrongDomain(payload.email);
+    if (!email.endsWith('@' + CONFIG.ALLOWED_DOMAIN)) {
+      this._callbacks.onWrongDomain?.(payload.email);
+      return;
+    }
+
+    if (this._expectedEmail && email !== this._expectedEmail) {
+      this._callbacks.onEmailMismatch?.(payload.email, this._expectedEmail);
       return;
     }
 
@@ -80,6 +105,7 @@ const Auth = {
       exp: payload.exp,
     }));
 
+    this._expectedEmail = null;
     this._callbacks.onSuccess(this.user);
   },
 

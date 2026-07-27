@@ -68,21 +68,111 @@ h1, h2, h3 {
 .auth-overlay.hidden { display: none; }
 
 .auth-box {
-  background: #141414;
-  border: 1px solid rgba(168,212,0,0.18);
-  border-radius: 24px; padding: 48px 40px;
+  background: #171A22;
+  border: 1px solid rgba(255,255,255,0.09);
+  border-radius: 16px; padding: 40px 36px;
   max-width: 420px; width: 90%;
   text-align: center;
-  box-shadow: 0 24px 64px rgba(0,0,0,0.6), 0 0 0 1px rgba(168,212,0,0.10);
+  box-shadow: 0 24px 64px rgba(0,0,0,0.55);
   animation: fadeSlideUp 0.28s ease;
+}
+.auth-login-card { text-align: left; }
+.auth-brand {
+  display: flex; align-items: center; justify-content: center;
+  gap: 12px; margin-bottom: 28px;
+}
+.auth-brand-logo {
+  height: 40px; width: auto; object-fit: contain;
+  filter: brightness(0) invert(1);
+}
+.auth-brand-divider {
+  width: 1px; height: 22px; background: rgba(255,255,255,0.18);
+  flex-shrink: 0;
+}
+.auth-brand-sub {
+  font-family: 'Barlow Condensed', 'Impact', sans-serif;
+  font-weight: 700; font-size: 15px; color: #8A93A6;
+  text-transform: uppercase; letter-spacing: 0.14em; line-height: 1;
 }
 .auth-logo { display: flex; align-items: center; justify-content: center; margin-bottom: 28px; }
 .auth-logo-bull { height: 100px; width: auto; object-fit: contain; filter: drop-shadow(0 4px 20px rgba(168,212,0,0.40)); }
 .auth-title { font-family: 'Barlow Condensed', sans-serif; font-size: 30px; color: var(--slam-white); margin-bottom: 8px; }
 .auth-subtitle { font-size: 14px; color: #888; margin-bottom: 32px; line-height: 1.6; }
 .auth-subtitle strong { color: var(--slam-green); }
-.auth-divider { height: 1px; background: rgba(168,212,0,0.18); margin: 24px 0; }
-.auth-note { font-size: 12px; color: #444; margin-top: 20px; }
+.auth-divider { height: 1px; background: rgba(255,255,255,0.09); margin: 24px 0; }
+.auth-note { font-size: 12px; color: #555; margin-top: 22px; text-align: center; }
+
+.login-label {
+  display: block;
+  font-size: 11px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.1em;
+  color: #8A93A6; margin-bottom: 8px;
+}
+.login-select,
+.login-input {
+  width: 100%;
+  background: #1F232D;
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 10px;
+  color: #F2F4F8;
+  font-size: 14px;
+  padding: 12px 14px;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  margin-bottom: 16px;
+  color-scheme: dark;
+}
+.login-select {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%238A93A6' d='M1.4.6 6 5.2 10.6.6 12 2 6 8 0 2z'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  padding-right: 36px;
+  cursor: pointer;
+}
+.login-select:focus,
+.login-input:focus {
+  border-color: rgba(200,16,46,0.65);
+  box-shadow: 0 0 0 3px rgba(200,16,46,0.18);
+}
+.login-form { display: flex; flex-direction: column; }
+.login-btn {
+  width: 100%;
+  background: var(--primary);
+  color: #fff;
+  border: none;
+  border-radius: 10px;
+  padding: 13px 16px;
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  transition: background 0.15s ease, transform 0.15s ease;
+  margin-top: 4px;
+}
+.login-btn:hover { background: var(--primary-hover); }
+.login-btn:active { transform: translateY(1px); }
+.login-hint {
+  font-size: 12px; color: #6B7385;
+  line-height: 1.45; margin-top: 12px; text-align: center;
+}
+.login-error {
+  margin-top: 14px;
+  background: rgba(200,16,46,0.12);
+  border: 1px solid rgba(200,16,46,0.35);
+  color: #FCA5A5;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: center;
+}
+.google-signin-wrap {
+  display: flex; justify-content: center;
+  margin-top: 14px;
+}
+.google-signin-wrap[hidden] { display: none !important; }
 
 .auth-loading-screen { display: flex; flex-direction: column; align-items: center; gap: 18px; animation: fadeIn 0.25s ease; }
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }

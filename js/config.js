@@ -26,6 +26,11 @@ const CONFIG = {
   ALLOWED_DOMAIN: 'slamnv.org',
 
   // ----------------------------------------------------------
+  // 3b. Staff Admin password (email + password login)
+  // ----------------------------------------------------------
+  ADMIN_PASSWORD: 'slam123',
+
+  // ----------------------------------------------------------
   // 4. Default reservable spaces
   //    These are used until admin-managed locations are saved.
   //    calendarId comes from Google Calendar → Settings → Calendar ID.
