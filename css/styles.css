@@ -1396,6 +1396,60 @@ input[type="time"].text-input, input[type="date"].text-input { color-scheme: dar
   color: var(--text-mid);
 }
 .entries-header { color: var(--text-hi); }
+.entry-chip:hover { border-color: var(--border-dk-2); }
+.entry-chip-date { color: var(--text-hi) !important; }
+.entry-chip-time { color: var(--text-lo) !important; }
+.entry-chip-remove {
+  background: var(--bg-elev-3);
+  border-color: var(--border-dk-2);
+  color: var(--text-mid);
+}
+.entry-chip-remove:hover { background: rgba(200,16,46,0.18); border-color: var(--primary); color: #FCA5A5; }
+.chip-label { color: var(--text-lo); }
+
+/* ---- Time picker ---- */
+.tp {
+  background: var(--bg-elev-2);
+  border-color: var(--border-dk);
+}
+.tp-sel   { color: var(--text-hi); background: transparent; }
+.tp-colon { color: var(--text-hi); }
+.tp-sel option { background: var(--bg-elev-2); color: var(--text-hi); }
+.tp-ampm { border-color: var(--border-dk-2); }
+.tp-ampm-btn { color: var(--text-lo); }
+.tp-ampm-btn:not(.active):hover { background: var(--bg-elev-3); color: var(--text-hi); }
+
+/* ---- Review card (step 5) + confirmation ---- */
+.review-card { border-color: var(--border-dk); background: var(--bg-elev-2); }
+.review-row  { border-bottom-color: var(--border-dk); }
+.review-label { color: var(--text-lo); }
+.review-value { color: var(--text-hi) !important; }
+.review-entries-section { border-top-color: var(--border-dk); }
+.review-entries-label { color: var(--text-lo); }
+.review-entry-item { border-bottom-color: var(--border-dk); }
+.review-entry-date { color: var(--text-hi) !important; }
+.review-entry-time { color: var(--text-lo) !important; }
+.submit-note { color: var(--text-lo); }
+.confirm-title { color: var(--text-hi) !important; }
+.confirm-msg   { color: var(--text-mid); }
+.confirm-msg strong { color: var(--text-hi); }
+
+/* ---- Secondary nav button + form messages ---- */
+.nav-btn.secondary {
+  background: var(--bg-elev-2);
+  color: var(--text-mid);
+  border-color: var(--border-dk-2);
+}
+.nav-btn.secondary:hover { background: var(--bg-elev-3); border-color: var(--text-lo); color: var(--text-hi); }
+.form-message.error {
+  background: rgba(200,16,46,0.14); border-color: rgba(200,16,46,0.34); color: #FCA5A5;
+}
+.form-message.warning {
+  background: rgba(245,158,11,0.14); border-color: rgba(245,158,11,0.34); color: #FCD34D;
+}
+
+/* ---- Coach practice day sub-panel ---- */
+.grade-subs-label { color: var(--text-lo); }
 
 /* ---- Calendar container backgrounds (dark) ---- */
 .calendar-main { background: var(--bg-base) !important; border-right-color: var(--border-dk) !important; }
