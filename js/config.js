@@ -25,10 +25,8 @@ const CONFIG = {
   // ----------------------------------------------------------
   ALLOWED_DOMAIN: 'slamnv.org',
 
-  // ----------------------------------------------------------
-  // 3b. Staff Admin password (email + password login)
-  // ----------------------------------------------------------
-  ADMIN_PASSWORD: 'slam123',
+  // Admin password is validated server-side (Apps Script Script Properties).
+  // Do not store passwords in this file.
 
   // ----------------------------------------------------------
   // 4. Default reservable spaces

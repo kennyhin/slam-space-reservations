@@ -10,6 +10,7 @@
   <link href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.9/index.global.min.css" rel="stylesheet" />
   <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.9/index.global.min.js"></script>
   <script src="js/config.js"></script>
+  <script src="js/admin-auth.js"></script>
   <script src="js/spaces.js"></script>
 
   <style>
@@ -607,9 +608,8 @@ const REQUEST_COLOR = '#7C3AED';  // purple — distinct from all three space co
 const ALLOWED_ADMINS = [
   { email: 'kenny.hin@slamnv.org', name: 'Kenny Hin' },
 ];
-const ADMIN_PASSWORD = (typeof CONFIG !== 'undefined' && CONFIG.ADMIN_PASSWORD) ? CONFIG.ADMIN_PASSWORD : 'slam123';
 
-let adminSession = null;  // { email, name }
+let adminSession = null;  // { email, name, sessionToken }
 let rowData      = null;
 let calendar     = null;
 let rowId        = new URLSearchParams(location.search).get('id');
@@ -627,9 +627,8 @@ const groupSelections = {};  // groupId → Set of selected rowIds
 
 (function init() {
   try {
-    const stored = sessionStorage.getItem('slam_admin');
-    if (stored) {
-      adminSession = JSON.parse(stored);
+    adminSession = AdminAuth.getSession();
+    if (adminSession) {
       showAdminHeader();
       onAdminReady();
       return;
@@ -638,19 +637,23 @@ const groupSelections = {};  // groupId → Set of selected rowIds
   show('auth-screen');
 })();
 
-function handleLogin(e) {
+async function handleLogin(e) {
   e.preventDefault();
   const email    = document.getElementById('login-email').value.trim().toLowerCase();
   const password = document.getElementById('login-password').value;
   const match    = ALLOWED_ADMINS.find(a => a.email.toLowerCase() === email);
   const allowedDomain = (CONFIG.ALLOWED_DOMAIN || 'slamnv.org').toLowerCase();
   if (!email.endsWith('@' + allowedDomain)) { showAuthError('Please use your @' + allowedDomain + ' email.'); return; }
-  if (password !== ADMIN_PASSWORD) { showAuthError('Incorrect password. Please try again.'); return; }
-  adminSession = { email, name: match ? match.name : email };
-  sessionStorage.setItem('slam_admin', JSON.stringify(adminSession));
-  hide('auth-screen');
-  showAdminHeader();
-  onAdminReady();
+  try {
+    adminSession = await AdminAuth.login(email, password);
+    if (match) adminSession.name = match.name;
+    AdminAuth.saveSession(adminSession);
+    hide('auth-screen');
+    showAdminHeader();
+    onAdminReady();
+  } catch (err) {
+    showAuthError('Incorrect email or password. Please try again.');
+  }
 }
 
 function showAdminHeader() {
@@ -659,7 +662,7 @@ function showAdminHeader() {
 }
 
 function signOut() {
-  sessionStorage.removeItem('slam_admin');
+  AdminAuth.clearSession();
   location.reload();
 }
 
@@ -687,9 +690,8 @@ async function loadDashboard() {
   show('loading-screen');
   try {
     const url = CONFIG.SCRIPT_URL +
-      '?action=getPendingRows' +
-      '&adminKey='   + encodeURIComponent('slam123') +
-      '&adminEmail=' + encodeURIComponent(adminSession.email);
+      '?action=getPendingRows&' +
+      AdminAuth.authQuery();
     const res  = await fetch(url);
     const json = await res.json();
     if (json.error) { showError('Error', json.error); return; }
@@ -888,8 +890,7 @@ async function saveLocationSettings(e) {
       headers: { 'Content-Type': 'text/plain' },
       body: JSON.stringify({
         action: 'saveSpaceSettings',
-        adminKey: 'slam123',
-        adminEmail: adminSession.email,
+        adminSession: adminSession.sessionToken,
         locationPin: locationManagerPin,
         spaces
       })
@@ -1189,8 +1190,7 @@ async function loadDetailView() {
   try {
     const url = CONFIG.SCRIPT_URL +
       '?action=getAdminRow&id=' + encodeURIComponent(rowId) +
-      '&adminKey='   + encodeURIComponent('slam123') +
-      '&adminEmail=' + encodeURIComponent(adminSession.email);
+      '&' + AdminAuth.authQuery();
     const res  = await fetch(url);
     const json = await res.json();
     if (json.error) { showError('Error', json.error); return; }
@@ -1403,8 +1403,7 @@ async function loadCalendarEvents() {
       '?action=getEvents' +
       '&startDate=' + startStr +
       '&endDate='   + endStr   +
-      '&adminKey='   + encodeURIComponent('slam123') +
-      '&adminEmail=' + encodeURIComponent(adminSession.email);
+      '&' + AdminAuth.authQuery();
     const res  = await fetch(url);
     const json = await res.json();
 
@@ -1502,8 +1501,7 @@ document.addEventListener('click', () => {
 function apiGet(params) {
   const qs = new URLSearchParams({
     ...params,
-    adminKey:   'slam123',
-    adminEmail: adminSession.email
+    adminSession: adminSession.sessionToken,
   }).toString();
   return fetch(CONFIG.SCRIPT_URL + '?' + qs);
 }
