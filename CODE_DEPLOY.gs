@@ -28,10 +28,9 @@ const ADMIN_PAGE_URL = 'https://kennyhin.github.io/slam-space-reservations/admin
 const SITE_URL       = 'https://kennyhin.github.io/slam-space-reservations/';
 const SPACE_SETTINGS_KEY = 'SPACE_SETTINGS';
 const NOTIFICATION_SETTINGS_KEY = 'SPACE_NOTIFICATION_EMAILS';
-const LOCATION_SETTINGS_PIN = '530';
+const ADMIN_SESSION_TTL_SEC = 28800; // 8 hours
 
-// Admin password auth (used by admin.html — no Google token required for admin routes)
-const ADMIN_KEY    = 'slam123';
+// Admin emails allowed to sign in (password stored in Script Properties, not source code)
 const ADMIN_EMAILS = ['kenny.hin@slamnv.org'];  // Add more emails here to grant access
 
 // Always invited on approved calendar events for Cafegym, ES Turf, and Kinder Playground
@@ -110,6 +109,7 @@ function doGet(e) {
     if (action === 'getSpaceSettings')  return getSpaceSettingsApi(e);
     if (action === 'getNotificationSettings') return getNotificationSettingsApi(e);
     if (action === 'getHolidays')       return getHolidaysApi(e);
+    if (action === 'adminLogin')        return adminLoginApi(e.parameter);
     return jsonResp({ error: 'Invalid action' });
   } catch (err) {
     return jsonResp({ error: err && err.message ? err.message : String(err) });
@@ -126,6 +126,7 @@ function doPost(e) {
     if (data.action === 'sendConflictEmail') return sendConflictEmailApi(data);
     if (data.action === 'saveSpaceSettings') return saveSpaceSettingsApi(data);
     if (data.action === 'saveNotificationSettings') return saveNotificationSettingsApi(data);
+    if (data.action === 'adminLogin') return adminLoginApi(data);
 
     // Default: teacher form submission
     return handleFormSubmission(data);
@@ -331,10 +332,8 @@ function handleFormSubmission(data) {
 // ============================================================
 
 function getEvents(e) {
-  var key   = (e && e.parameter && e.parameter.adminKey)   ? String(e.parameter.adminKey)   : '';
-  var email = (e && e.parameter && e.parameter.adminEmail) ? String(e.parameter.adminEmail) : '';
-  var token = (e && e.parameter && e.parameter.token)      ? String(e.parameter.token)      : '';
-  var ok    = (key && email) ? verifyAdminKey(key, email) : verifyToken(token).valid;
+  var token = (e && e.parameter && e.parameter.token) ? String(e.parameter.token) : '';
+  var ok = isAdminSessionAuthorized(e) || verifyToken(token).valid;
   if (!ok) return jsonResp({ error: 'Unauthorized' });
 
   var now, to;
@@ -374,12 +373,10 @@ function getEvents(e) {
 // ============================================================
 
 function getAdminRow(e) {
-  var key   = (e && e.parameter && e.parameter.adminKey)   ? String(e.parameter.adminKey)   : '';
-  var email = (e && e.parameter && e.parameter.adminEmail) ? String(e.parameter.adminEmail) : '';
-  var rowId = (e && e.parameter && e.parameter.id)         ? String(e.parameter.id)         : '';
+  var rowId = (e && e.parameter && e.parameter.id) ? String(e.parameter.id) : '';
 
-  if (!verifyAdminKey(key, email)) return jsonResp({ error: 'Unauthorized' });
-  if (!rowId)                      return jsonResp({ error: 'Missing row ID' });
+  if (!isAdminSessionAuthorized(e)) return jsonResp({ error: 'Unauthorized' });
+  if (!rowId)                       return jsonResp({ error: 'Missing row ID' });
 
   var sheet = getSheet();
   if (!sheet) return jsonResp({ error: 'Sheet not found' });
@@ -395,9 +392,7 @@ function getAdminRow(e) {
 // ============================================================
 
 function getPendingRows(e) {
-  var key   = (e && e.parameter && e.parameter.adminKey)   ? String(e.parameter.adminKey)   : '';
-  var email = (e && e.parameter && e.parameter.adminEmail) ? String(e.parameter.adminEmail) : '';
-  if (!verifyAdminKey(key, email)) return jsonResp({ error: 'Unauthorized' });
+  if (!isAdminSessionAuthorized(e)) return jsonResp({ error: 'Unauthorized' });
 
   var sheet = getSheet();
   if (!sheet) return jsonResp({ rows: [] });
@@ -455,7 +450,7 @@ function getPendingRows(e) {
 // ============================================================
 
 function approveRowApi(data) {
-  if (!verifyAdminKey(data.adminKey, data.adminEmail)) return jsonResp({ error: 'Unauthorized' });
+  if (!isAdminDataAuthorized(data)) return jsonResp({ error: 'Unauthorized' });
   if (!data.id) return jsonResp({ error: 'Missing row ID' });
 
   var sheet = getSheet();
@@ -543,7 +538,7 @@ function approveRowApi(data) {
 // ============================================================
 
 function denyRowApi(data) {
-  if (!verifyAdminKey(data.adminKey, data.adminEmail)) return jsonResp({ error: 'Unauthorized' });
+  if (!isAdminDataAuthorized(data)) return jsonResp({ error: 'Unauthorized' });
   if (!data.id) return jsonResp({ error: 'Missing row ID' });
 
   var sheet = getSheet();
@@ -587,7 +582,7 @@ function denyRowApi(data) {
 // ============================================================
 
 function sendConflictEmailApi(data) {
-  if (!verifyAdminKey(data.adminKey, data.adminEmail)) return jsonResp({ error: 'Unauthorized' });
+  if (!isAdminDataAuthorized(data)) return jsonResp({ error: 'Unauthorized' });
   if (!data.id) return jsonResp({ error: 'Missing row ID' });
 
   var sheet = getSheet();
@@ -626,9 +621,7 @@ function sendConflictEmailApi(data) {
 
 function getSpacesApi(e) {
   var token = (e && e.parameter && e.parameter.token) ? String(e.parameter.token) : '';
-  var key   = (e && e.parameter && e.parameter.adminKey)   ? String(e.parameter.adminKey)   : '';
-  var email = (e && e.parameter && e.parameter.adminEmail) ? String(e.parameter.adminEmail) : '';
-  var ok = (key && email) ? verifyAdminKey(key, email) : verifyToken(token).valid;
+  var ok = isAdminSessionAuthorized(e) || verifyToken(token).valid;
   if (!ok) return jsonResp({ error: 'Unauthorized' });
 
   return jsonResp({
@@ -644,9 +637,7 @@ function getSpacesApi(e) {
 }
 
 function getSpaceSettingsApi(e) {
-  var key   = (e && e.parameter && e.parameter.adminKey)   ? String(e.parameter.adminKey)   : '';
-  var email = (e && e.parameter && e.parameter.adminEmail) ? String(e.parameter.adminEmail) : '';
-  if (!verifyAdminKey(key, email)) return jsonResp({ error: 'Unauthorized' });
+  if (!isAdminSessionAuthorized(e)) return jsonResp({ error: 'Unauthorized' });
   if (!verifyLocationPin(e && e.parameter && e.parameter.locationPin)) return jsonResp({ error: 'Invalid location manager PIN' });
 
   return jsonResp({
@@ -656,7 +647,7 @@ function getSpaceSettingsApi(e) {
 }
 
 function saveSpaceSettingsApi(data) {
-  if (!verifyAdminKey(data.adminKey, data.adminEmail)) return jsonResp({ error: 'Unauthorized' });
+  if (!isAdminDataAuthorized(data)) return jsonResp({ error: 'Unauthorized' });
   if (!verifyLocationPin(data.locationPin)) return jsonResp({ error: 'Invalid location manager PIN' });
 
   var spaces = normalizeSpaceSettings(data.spaces || []);
@@ -733,7 +724,9 @@ function slugifySpaceId(value) {
 }
 
 function verifyLocationPin(pin) {
-  return String(pin || '') === LOCATION_SETTINGS_PIN;
+  var expected = getLocationPin();
+  if (!expected) return false;
+  return String(pin || '') === expected;
 }
 
 function getSpaceById(spaceId) {
@@ -766,9 +759,7 @@ function addSpaceInviteGuests(evt, spaceId) {
 // ============================================================
 
 function getNotificationSettingsApi(e) {
-  var key   = (e && e.parameter && e.parameter.adminKey)   ? String(e.parameter.adminKey)   : '';
-  var email = (e && e.parameter && e.parameter.adminEmail) ? String(e.parameter.adminEmail) : '';
-  if (!verifyAdminKey(key, email)) return jsonResp({ error: 'Unauthorized' });
+  if (!isAdminSessionAuthorized(e)) return jsonResp({ error: 'Unauthorized' });
   if (!verifyLocationPin(e && e.parameter && e.parameter.locationPin)) return jsonResp({ error: 'Invalid location manager PIN' });
 
   return jsonResp({
@@ -778,7 +769,7 @@ function getNotificationSettingsApi(e) {
 }
 
 function saveNotificationSettingsApi(data) {
-  if (!verifyAdminKey(data.adminKey, data.adminEmail)) return jsonResp({ error: 'Unauthorized' });
+  if (!isAdminDataAuthorized(data)) return jsonResp({ error: 'Unauthorized' });
   if (!verifyLocationPin(data.locationPin)) return jsonResp({ error: 'Invalid location manager PIN' });
 
   var incoming = data.settings || {};
@@ -858,13 +849,88 @@ function getNotificationAdminEmails() {
 function isAdmin(email) {
   var normalized = String(email || '').toLowerCase();
   if (!normalized.endsWith('@' + ALLOWED_DOMAIN)) return false;
+  if (ADMIN_EMAILS.indexOf(normalized) !== -1) return true;
   return getNotificationAdminEmails().indexOf(normalized) !== -1;
 }
 
-function verifyAdminKey(key, email) {
-  if (!key || !email) return false;
-  if (key !== ADMIN_KEY) return false;
-  return isAdmin(email);
+function getAdminPassword() {
+  return PropertiesService.getScriptProperties().getProperty('ADMIN_PASSWORD') || '';
+}
+
+function getLocationPin() {
+  return PropertiesService.getScriptProperties().getProperty('LOCATION_SETTINGS_PIN') || '';
+}
+
+function generateSessionToken() {
+  return Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+}
+
+function adminLoginApi(data) {
+  var email = String((data && data.email) || '').trim().toLowerCase();
+  var password = String((data && data.password) || '');
+  if (!email || !password) return jsonResp({ error: 'Email and password required' });
+  if (!isAdmin(email)) return jsonResp({ error: 'Unauthorized' });
+
+  var expected = getAdminPassword();
+  if (!expected) {
+    return jsonResp({ error: 'Admin login is not configured. Run setupAdminSecrets() in Apps Script.' });
+  }
+  if (password !== expected) return jsonResp({ error: 'Unauthorized' });
+
+  var token = generateSessionToken();
+  var name = email.split('@')[0].replace(/\./g, ' ').replace(/\b\w/g, function(c) { return c.toUpperCase(); });
+  CacheService.getScriptCache().put(
+    'admin_session_' + token,
+    JSON.stringify({ email: email, name: name }),
+    ADMIN_SESSION_TTL_SEC
+  );
+  return jsonResp({
+    success: true,
+    sessionToken: token,
+    email: email,
+    name: name,
+    expiresIn: ADMIN_SESSION_TTL_SEC
+  });
+}
+
+function verifyAdminSession(sessionToken) {
+  if (!sessionToken) return { valid: false };
+  try {
+    var raw = CacheService.getScriptCache().get('admin_session_' + sessionToken);
+    if (!raw) return { valid: false };
+    var session = JSON.parse(raw);
+    if (!session.email || !isAdmin(session.email)) return { valid: false };
+    return { valid: true, email: session.email, name: session.name || session.email };
+  } catch (err) {
+    return { valid: false };
+  }
+}
+
+function isAdminSessionAuthorized(e) {
+  var session = (e && e.parameter && e.parameter.adminSession) ? String(e.parameter.adminSession) : '';
+  return verifyAdminSession(session).valid;
+}
+
+function isAdminDataAuthorized(data) {
+  var session = (data && data.adminSession) ? String(data.adminSession) : '';
+  return verifyAdminSession(session).valid;
+}
+
+// Run once from the Apps Script editor to generate new credentials.
+// View output in Executions → Logs. Credentials are stored in Script Properties only.
+function setupAdminSecrets() {
+  var props = PropertiesService.getScriptProperties();
+  var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';
+  var password = '';
+  for (var i = 0; i < 20; i++) {
+    password += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  var pin = String(Math.floor(100000 + Math.random() * 900000));
+  props.setProperty('ADMIN_PASSWORD', password);
+  props.setProperty('LOCATION_SETTINGS_PIN', pin);
+  Logger.log('New admin password: ' + password);
+  Logger.log('New location manager PIN: ' + pin);
+  Logger.log('Save these somewhere secure. They are NOT stored in source code.');
 }
 
 function verifyToken(token) {
