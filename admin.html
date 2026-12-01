@@ -353,6 +353,39 @@
     .btn-deny:hover { border-color: #9CA3AF; }
     .btn-conflict { background: #FEF3C7; color: #92400E; border: 1.5px solid #FDE68A; }
     .btn-conflict:hover { border-color: #F59E0B; }
+    .btn-override { background: var(--red); color: #fff; min-height: 48px; }
+    .btn-override-hint { margin: -4px 2px 0; font-size: 12px; color: var(--muted); line-height: 1.4; text-align: center; }
+
+    /* ── Override & Approve dialog ────────────────────────── */
+    #override-modal { display: none; position: fixed; inset: 0; z-index: 250; background: rgba(0,0,0,0.5); align-items: center; justify-content: center; padding: 20px; }
+    #override-modal.show { display: flex; }
+    .ovr-card { background: var(--card); border-radius: 16px; width: 100%; max-width: 440px; max-height: calc(100vh - 40px); display: flex; flex-direction: column; box-shadow: 0 20px 60px rgba(0,0,0,0.2); overflow: hidden; }
+    .ovr-head { padding: 20px 20px 12px; border-bottom: 1px solid var(--border); }
+    .ovr-eyebrow { font-family: 'Barlow Condensed', sans-serif; font-size: 12px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--red); margin-bottom: 4px; }
+    .ovr-title { font-family: 'Barlow Condensed', sans-serif; font-size: 22px; font-weight: 700; line-height: 1.15; }
+    .ovr-sub { font-size: 13px; color: var(--muted); margin-top: 6px; line-height: 1.45; }
+    .ovr-body { padding: 14px 20px; overflow-y: auto; flex: 1; }
+    .ovr-section-label { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 2px 0 8px; }
+    .ovr-list { list-style: none; display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+    .ovr-item { border: 1px solid #FECDD3; background: #FFF1F2; border-left: 3px solid var(--red); border-radius: 8px; padding: 10px 12px; }
+    .ovr-item.keep { border-color: var(--border); border-left-color: #9CA3AF; background: #F9FAFB; }
+    .ovr-item.new { box-shadow: 0 0 0 2px rgba(200,16,46,0.25); }
+    .ovr-item-title { font-size: 14px; font-weight: 600; color: var(--text); line-height: 1.3; }
+    .ovr-item-meta { font-size: 13px; color: #B91C1C; margin-top: 3px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+    .ovr-item.keep .ovr-item-meta { color: var(--muted); }
+    .ovr-tag { font-size: 11px; font-weight: 600; color: #6B7280; background: #fff; border: 1px solid var(--border); border-radius: 20px; padding: 1px 8px; }
+    .ovr-note { font-size: 13px; line-height: 1.45; background: #FEF3C7; color: #92400E; border: 1px solid #FDE68A; border-radius: 8px; padding: 10px 12px; }
+    .ovr-alert { font-size: 13px; line-height: 1.45; background: var(--status-conflict-bg); color: var(--status-conflict-fg); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; font-weight: 600; }
+    .ovr-loading { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 14px; padding: 18px 0; }
+    .ovr-loading .spinner { width: 22px; height: 22px; border-width: 2px; }
+    .ovr-actions { display: flex; gap: 10px; padding: 14px 20px calc(16px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--border); }
+    .ovr-actions .btn { min-height: 48px; padding: 12px 14px; }
+    .ovr-actions .btn-cancel { flex: 1; background: #fff; color: #374151; border: 1.5px solid var(--border); }
+    .ovr-actions .btn-override { flex: 2; }
+    @media (max-width: 580px) {
+      #override-modal { align-items: flex-end; padding: 0; }
+      .ovr-card { max-width: none; border-radius: 16px 16px 0 0; max-height: 92vh; }
+    }
 
     #denial-panel { display: none; margin: 0 20px 16px; background: #F9FAFB; border: 1.5px solid var(--border); border-radius: 8px; padding: 16px; }
     #denial-panel label { display: block; font-size: 12px; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
@@ -543,6 +576,8 @@
         </div>
         <div class="actions" id="action-buttons">
           <button class="btn btn-approve" id="btn-approve" onclick="handleApprove()">✅ Approve Reservation</button>
+          <button class="btn btn-override" id="btn-override" style="display:none;" onclick="openOverrideDialog()">⚡ Override &amp; Approve</button>
+          <div class="btn-override-hint" id="btn-override-hint" style="display:none;">Removes only the conflicting practices on this date. No emails are sent.</div>
           <button class="btn btn-deny" id="btn-deny" onclick="showDenialPanel()">❌ Deny Request</button>
           <button class="btn btn-conflict" id="btn-conflict-email" style="display:none;" onclick="handleConflictEmail()">⚠️ Send Conflict Email to Teacher</button>
         </div>
@@ -569,6 +604,22 @@
     <div class="success-icon" id="success-icon"></div>
     <h2 id="success-title"></h2>
     <p id="success-msg"></p>
+  </div>
+</div>
+
+<!-- ── Override & Approve dialog ───────────────────────────── -->
+<div id="override-modal" role="dialog" aria-modal="true" aria-labelledby="ovr-title" onclick="if (event.target === this) closeOverrideDialog()">
+  <div class="ovr-card">
+    <div class="ovr-head">
+      <div class="ovr-eyebrow">Override &amp; Approve</div>
+      <div class="ovr-title" id="ovr-title">Remove these practices?</div>
+      <div class="ovr-sub" id="ovr-sub"></div>
+    </div>
+    <div class="ovr-body" id="ovr-body"></div>
+    <div class="ovr-actions">
+      <button class="btn btn-cancel" id="ovr-cancel" onclick="closeOverrideDialog()">Cancel</button>
+      <button class="btn btn-override" id="ovr-confirm" onclick="confirmOverride()" disabled>Override &amp; Approve</button>
+    </div>
   </div>
 </div>
 
@@ -1243,6 +1294,14 @@ function renderRequest() {
     document.getElementById('conflict-note-text').textContent = r.conflictNotes || 'Conflicting event detected on this space.';
     document.getElementById('btn-conflict-email').style.display = r.status === 'CONFLICT' ? 'flex' : 'none';
   }
+  // Override & Approve is only offered while the request is in conflict.
+  const canOverride = r.status === 'CONFLICT';
+  document.getElementById('btn-override').style.display      = canOverride ? 'flex' : 'none';
+  document.getElementById('btn-override-hint').style.display = canOverride ? 'block' : 'none';
+
+  if (r.status === 'Approved' && r.override && r.override.state === 'done') {
+    setStatusBadge('Approved', 'Approved (Override)');
+  }
 
   if (r.status === 'Approved' || r.status === 'Denied' || r.status === 'CONFLICT - Notified') {
     showActionedState(r.status);
@@ -1259,6 +1318,13 @@ function showActionedState(status) {
     'Denied':              { icon: '❌', title: 'Already Denied',    text: 'This reservation has been denied and the teacher has been notified.' },
     'CONFLICT - Notified': { icon: '⚠️', title: 'Conflict Notified', text: 'The teacher has been emailed about this conflict.' }
   };
+  if (status === 'Approved' && rowData && rowData.override && rowData.override.state === 'done') {
+    const n = rowData.override.removedCount || 0;
+    configs['Approved'] = {
+      icon: '⚡', title: 'Approved (Override)',
+      text: n + ' conflicting practice' + (n === 1 ? '' : 's') + ' removed for this date only. No emails were sent — notify the teacher and coaches yourself. Details are in the sheet\'s Override Log column.'
+    };
+  }
   const c = configs[status] || { icon: 'ℹ️', title: status, text: '' };
   msg.innerHTML = `<div class="actioned-icon">${c.icon}</div><h3>${c.title}</h3><p>${c.text}</p>`;
 }
@@ -1408,8 +1474,12 @@ async function loadCalendarEvents() {
     const res  = await fetch(url);
     const json = await res.json();
 
+    const ownEventId = (rowData.override && rowData.override.reservationEventId) || '';
+    let ownEventShown = false;
     if (json.events) {
       json.events.forEach(ev => {
+        const isOwn = !!ownEventId && ev.id === ev.space + '::' + encodeURIComponent(ownEventId);
+        if (isOwn) ownEventShown = true;
         const s = new Date(ev.start), e2 = new Date(ev.end);
         const displayTitle = shortTimeFromDate(s) + '-' + shortTimeFromDate(e2) + ' ' + ev.title;
         calendar.addEvent({
@@ -1429,6 +1499,9 @@ async function loadCalendarEvents() {
         });
       });
     }
+
+    // Approved via override: the real event is on the calendar, so skip the placeholder.
+    if (ownEventShown) return;
 
     // The pending request — purple so it stands apart from space colors
     const reqStart = new Date(rowData.date + 'T' + rowData.startTime);
@@ -1456,6 +1529,138 @@ async function loadCalendarEvents() {
     // Non-fatal — calendar still renders, just without events
   }
 }
+
+// ── Override & Approve ────────────────────────────────────
+// Shows exactly which practice occurrences will be removed (fetched live
+// from the backend), then sends back the ids the admin confirmed. The
+// backend re-checks and aborts if anything new appeared.
+
+let overrideBump    = [];     // occurrences shown in the dialog (confirmed list)
+let overrideBusy    = false;
+
+function openOverrideDialog() {
+  if (actionDone || overrideBusy) return;
+  overrideBump = [];
+  document.getElementById('ovr-title').textContent = 'Remove these practices?';
+  document.getElementById('ovr-sub').textContent =
+    rowData.spaceName + ' · ' + formatDateLong(rowData.date) + ' · ' +
+    formatTime12(rowData.startTime) + ' – ' + formatTime12(rowData.endTime);
+  document.getElementById('ovr-body').innerHTML =
+    '<div class="ovr-loading"><div class="spinner"></div>Checking the ' + esc(rowData.spaceName) + ' calendar…</div>';
+  setOverrideConfirm(false, 'Override & Approve');
+  document.getElementById('override-modal').classList.add('show');
+  loadOverridePreview();
+}
+
+async function loadOverridePreview() {
+  try {
+    const res  = await apiGet({ action: 'previewOverride', id: rowId });
+    const json = await res.json();
+    if (json.error) { renderOverrideError(json.message || json.error); return; }
+    renderOverrideList(json.bump || [], json.keep || [], null, []);
+  } catch (err) {
+    renderOverrideError('Network error. Please try again.');
+  }
+}
+
+function renderOverrideList(bump, keep, alertMsg, newIds) {
+  overrideBump = bump;
+  const itemHtml = (o, cls) => `
+    <li class="ovr-item ${cls}">
+      <div class="ovr-item-title">${esc(o.title)}</div>
+      <div class="ovr-item-meta">
+        <span>${esc(formatDateShort(o.date))} · ${o.allDay ? 'All day' : esc(formatTime12(o.start)) + ' – ' + esc(formatTime12(o.end))}</span>
+        ${o.recurring ? '<span class="ovr-tag">Repeats · this date only</span>' : ''}
+        ${cls === 'keep' ? '<span class="ovr-tag">Stays on calendar</span>' : ''}
+      </div>
+    </li>`;
+
+  let html = alertMsg ? `<div class="ovr-alert">${esc(alertMsg)}</div>` : '';
+  if (bump.length) {
+    html += `<div class="ovr-section-label">Will be removed (${bump.length})</div>
+      <ul class="ovr-list" id="ovr-bump-list">${bump.map(o => itemHtml(o, newIds.includes(o.id) ? 'new' : '')).join('')}</ul>`;
+  } else {
+    html += `<div class="ovr-section-label">Nothing to remove</div>
+      <p class="ovr-sub" style="margin:0 0 14px;">No timed events overlap this request anymore. Confirming will just approve it.</p>`;
+  }
+  if (keep.length) {
+    html += `<div class="ovr-section-label">Not affected</div>
+      <ul class="ovr-list">${keep.map(o => itemHtml(o, 'keep')).join('')}</ul>`;
+  }
+  html += `<div class="ovr-note"><strong>No emails will be sent</strong> — not to the teacher, not to coaches. Other dates of repeating practices stay on the calendar.</div>`;
+  document.getElementById('ovr-body').innerHTML = html;
+  document.getElementById('ovr-title').textContent = bump.length
+    ? 'Remove ' + bump.length + ' practice' + (bump.length === 1 ? '' : 's') + '?'
+    : 'Approve anyway?';
+  setOverrideConfirm(true, bump.length ? 'Remove ' + bump.length + ' & Approve' : 'Approve');
+}
+
+function renderOverrideError(msg) {
+  document.getElementById('ovr-body').innerHTML = `<div class="ovr-alert">${esc(msg)}</div>`;
+  setOverrideConfirm(false, 'Override & Approve');
+}
+
+function setOverrideConfirm(enabled, label) {
+  const btn = document.getElementById('ovr-confirm');
+  btn.disabled    = !enabled;
+  btn.textContent = label;
+}
+
+function closeOverrideDialog() {
+  if (overrideBusy) return;
+  document.getElementById('override-modal').classList.remove('show');
+}
+
+async function confirmOverride() {
+  if (overrideBusy || actionDone) return;
+  overrideBusy = true;
+  setOverrideConfirm(false, 'Working…');
+  document.getElementById('ovr-cancel').disabled = true;
+  try {
+    const res  = await apiGet({
+      action: 'overrideApproveRow',
+      id: rowId,
+      confirmedIds: JSON.stringify(overrideBump.map(o => o.id))
+    });
+    const json = await res.json();
+    overrideBusy = false;
+    document.getElementById('ovr-cancel').disabled = false;
+
+    if (json.error === 'new_conflicts') {
+      const newIds = (json.unconfirmed || []).map(o => o.id);
+      renderOverrideList(json.bump || [], json.keep || [], json.message || 'New conflicts appeared. Nothing was changed — please review and confirm again.', newIds);
+      return;
+    }
+    if (json.error) {
+      renderOverrideList(overrideBump, [], json.message || json.error, []);
+      return;
+    }
+
+    actionDone = true;
+    document.getElementById('override-modal').classList.remove('show');
+    rowData.status   = 'Approved';
+    rowData.override = {
+      state: 'done',
+      reservationEventId: json.reservationEventId || '',
+      removedCount: (json.bumped || []).filter(b => b.status === 'removed' || b.status === 'already-removed').length
+    };
+    setStatusBadge('Approved', 'Approved (Override)');
+    document.getElementById('conflict-banner').style.display = 'none';
+    showActionedState('Approved');
+    showSuccess('⚡', 'Approved (Override)', 'Conflicting practices were removed for this date and the reservation is on the calendar. No emails were sent.');
+    // Refresh the calendar so it shows the new event instead of the bumped practices.
+    calendar.removeAllEvents();
+    loadCalendarEvents();
+  } catch (err) {
+    overrideBusy = false;
+    document.getElementById('ovr-cancel').disabled = false;
+    renderOverrideList(overrideBump, [], 'Network error — it is safe to tap again.', []);
+  }
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeOverrideDialog();
+});
 
 // ── Event popup ───────────────────────────────────────────
 
@@ -1509,10 +1714,16 @@ function apiGet(params) {
 }
 
 function setButtonsLoading(loading) {
-  ['btn-approve', 'btn-deny', 'btn-conflict-email'].forEach(id => {
+  ['btn-approve', 'btn-override', 'btn-deny', 'btn-conflict-email'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.disabled = loading;
   });
+}
+
+function setStatusBadge(statusClass, label) {
+  const badge = document.getElementById('status-badge');
+  badge.textContent = label;
+  badge.className   = 'status-badge status-' + statusClass.replace(/\s-\s/g, '-').replace(/\s/g, '-');
 }
 
 function updateStatusBadge(status) {

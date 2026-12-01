@@ -331,3 +331,15 @@ In `calendar.js`: `initialView: this._isMobile() ? 'dayGridMonth' : 'timeGridFiv
 
 *Last edited by: Claude (Anthropic) — May 2026*  
 *Next agent: read this file first, then check `js/config.js` for current SCRIPT_URL*
+
+---
+
+## 14. Override & Approve (Dec 2026)
+
+- Admin review page (`admin.html?id=…`) shows **⚡ Override & Approve** only when status is `CONFLICT`.
+- Backend actions in `gas/Code.gs`: `previewOverride` (read-only) and `overrideApproveRow`.
+- Uses the **Advanced Calendar service** (`Calendar` symbol, declared in `gas/appsscript.json`). Recurring practice
+  occurrences are cancelled per instance (`Events.patch({status:'cancelled'})` on the instance id); one-off events are
+  `Events.remove`d (restorable from Calendar Trash). Always `sendUpdates:'none'`. No MailApp, no guests.
+- Audit/undo trail: sheet column 16 **Override Log** (JSON + a readable cell note). Status stays `Approved`.
+- Tests: `npm test` (node:test + vm fakes in `test/`). Mock UI screenshots: `scripts/mock-ui/run.js`.
