@@ -106,14 +106,13 @@ const LoginUI = {
     });
   },
 
-  loginAdmin() {
+  async loginAdmin() {
     this.clearError();
     const emailInput = document.getElementById('admin-email');
     const passwordInput = document.getElementById('admin-password');
     const email = (emailInput?.value || '').trim().toLowerCase();
     const password = passwordInput?.value || '';
     const domain = (CONFIG.ALLOWED_DOMAIN || 'slamnv.org').toLowerCase();
-    const adminPassword = CONFIG.ADMIN_PASSWORD || 'slam123';
 
     if (!email) {
       this.showError('Enter your admin email.');
@@ -130,16 +129,13 @@ const LoginUI = {
       passwordInput?.focus();
       return;
     }
-    if (password !== adminPassword) {
-      this.showError('Incorrect password. Please try again.');
-      passwordInput?.focus();
-      return;
-    }
 
-    sessionStorage.setItem('slam_admin', JSON.stringify({
-      email,
-      name: email.split('@')[0].replace(/\./g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
-    }));
-    location.href = 'admin.html';
+    try {
+      await AdminAuth.login(email, password);
+      location.href = 'admin.html';
+    } catch (err) {
+      this.showError('Incorrect email or password. Please try again.');
+      passwordInput?.focus();
+    }
   },
 };

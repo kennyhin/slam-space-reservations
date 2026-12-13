@@ -18,12 +18,11 @@ const SpaceStore = {
   },
 
   async loadAdmin(adminSession) {
-    if (!adminSession || !adminSession.email) return CONFIG.SPACES || [];
+    if (!adminSession || !adminSession.sessionToken) return CONFIG.SPACES || [];
     try {
       const url = CONFIG.SCRIPT_URL +
-        '?action=getSpaces' +
-        '&adminKey=' + encodeURIComponent('slam123') +
-        '&adminEmail=' + encodeURIComponent(adminSession.email);
+        '?action=getSpaces&' +
+        AdminAuth.authQuery();
       const res = await fetch(url);
       const json = await res.json();
       if (json.error || !Array.isArray(json.spaces)) return CONFIG.SPACES || [];
@@ -33,12 +32,11 @@ const SpaceStore = {
   },
 
   async loadLocationSettings(adminSession, locationPin) {
-    if (!adminSession || !adminSession.email || !locationPin) return null;
+    if (!adminSession || !adminSession.sessionToken || !locationPin) return null;
     try {
       const url = CONFIG.SCRIPT_URL +
-        '?action=getSpaceSettings' +
-        '&adminKey=' + encodeURIComponent('slam123') +
-        '&adminEmail=' + encodeURIComponent(adminSession.email) +
+        '?action=getSpaceSettings&' +
+        AdminAuth.authQuery() +
         '&locationPin=' + encodeURIComponent(locationPin);
       const res = await fetch(url);
       const json = await res.json();
