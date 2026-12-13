@@ -2,8 +2,9 @@
 // form.js — 5-step reservation wizard (teacher + coach flows)
 // ============================================================
 
-const DAY_NAMES = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
-const DAY_NAMES_SHORT = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+const PRACTICE_DAYS = [1, 2, 3, 4, 5, 6, 0]; // Monday first, using Date.getDay() values
+const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const DAY_NAMES_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const ReservationForm = {
   currentStep: 1,
@@ -15,7 +16,7 @@ const ReservationForm = {
     purpose: '',
     space: '',
     entries: [],
-    coachDays: [],   // selected weekday numbers 1=Mon…5=Fri, up to 5
+    coachDays: [],   // selected Date.getDay() values in picker order
     groupId: null,
   },
 
@@ -165,10 +166,10 @@ const ReservationForm = {
 
           <div class="field-group">
             <label class="field-label">Practice Days
-              <span style="font-weight:400;color:var(--muted);font-size:12px"> — select up to 5</span>
+              <span style="font-weight:400;color:var(--muted);font-size:12px"> — select up to ${PRACTICE_DAYS.length}</span>
             </label>
             <div class="bubble-group">
-              ${[1,2,3,4,5].map(d => `
+              ${PRACTICE_DAYS.map(d => `
                 <button type="button" class="bubble-btn day-bubble" data-day="${d}"
                   onclick="ReservationForm._onDayBubbleClick(${d})">${DAY_NAMES_SHORT[d]}</button>
               `).join('')}
@@ -176,7 +177,9 @@ const ReservationForm = {
           </div>
 
           <div id="coach-day-times" style="display:none;margin-top:4px">
-            ${[1,2,3,4,5].map(i => `
+            ${PRACTICE_DAYS.map((_, index) => {
+              const i = index + 1;
+              return `
             <div id="coach-day${i}-row" style="${i > 1 ? 'display:none' : ''}">
               <div class="field-group">
                 <label class="field-label" id="coach-day${i}-label">Day ${i} Times</label>
@@ -191,7 +194,8 @@ const ReservationForm = {
                   </div>
                 </div>
               </div>
-            </div>`).join('')}
+            </div>`;
+            }).join('')}
             <div class="time-row">
               <div class="field-group" style="flex:1">
                 <label class="field-label">First Practice</label>
@@ -333,16 +337,16 @@ const ReservationForm = {
   },
 
   // ----------------------------------------------------------
-  // Coach: day bubble selection (up to 5)
+  // Coach: day bubble selection
   // ----------------------------------------------------------
   _onDayBubbleClick(dayNum) {
     const idx = this.data.coachDays.indexOf(dayNum);
     if (idx >= 0) {
       this.data.coachDays.splice(idx, 1);
     } else {
-      if (this.data.coachDays.length >= 5) return;
+      if (this.data.coachDays.length >= PRACTICE_DAYS.length) return;
       this.data.coachDays.push(dayNum);
-      this.data.coachDays.sort((a, b) => a - b);
+      this.data.coachDays.sort((a, b) => PRACTICE_DAYS.indexOf(a) - PRACTICE_DAYS.indexOf(b));
     }
 
     document.querySelectorAll('.day-bubble').forEach(btn => {
@@ -353,7 +357,7 @@ const ReservationForm = {
     const timesEl = document.getElementById('coach-day-times');
     if (timesEl) timesEl.style.display = n >= 1 ? 'block' : 'none';
 
-    for (let i = 1; i <= 5; i++) {
+    for (let i = 1; i <= PRACTICE_DAYS.length; i++) {
       const row = document.getElementById('coach-day' + i + '-row');
       const lbl = document.getElementById('coach-day' + i + '-label');
       if (row) row.style.display = n >= i ? 'block' : 'none';
@@ -737,7 +741,7 @@ const ReservationForm = {
       const timesEl = document.getElementById('coach-day-times');
       if (timesEl) timesEl.style.display = 'block';
       const nc = this.data.coachDays.length;
-      for (let i = 1; i <= 5; i++) {
+      for (let i = 1; i <= PRACTICE_DAYS.length; i++) {
         const row = document.getElementById('coach-day' + i + '-row');
         const lbl = document.getElementById('coach-day' + i + '-label');
         if (row) row.style.display = nc >= i ? 'block' : 'none';
