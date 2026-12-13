@@ -999,6 +999,7 @@ input[type="time"].text-input, input[type="date"].text-input {
   font-size: 14px; font-weight: 600; color: var(--gray-dark);
   background: var(--slam-white); transition: all var(--transition);
 }
+.day-bubble { min-width: 44px; min-height: 44px; }
 .bubble-btn:hover { border-color: var(--primary); color: var(--primary); }
 .bubble-btn.selected { background: var(--primary); border-color: var(--primary); color: white; box-shadow: 0 2px 8px rgba(200,16,46,0.25); }
 
