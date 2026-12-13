@@ -104,6 +104,7 @@ function doGet(e) {
     if (action === 'getAdminRow')       return getAdminRow(e);
     if (action === 'getPendingRows')    return getPendingRows(e);
     if (action === 'approveRow')        return approveRowApi(e.parameter);
+    if (action === 'cancelRow')         return cancelRowApi(e.parameter);
     if (action === 'denyRow')           return denyRowApi(e.parameter);
     if (action === 'sendConflictEmail') return sendConflictEmailApi(e.parameter);
     if (action === 'previewOverride')   return previewOverrideApi(e.parameter);
@@ -125,6 +126,7 @@ function doPost(e) {
 
     // Route admin API actions
     if (data.action === 'approveRow')        return approveRowApi(data);
+    if (data.action === 'cancelRow')         return cancelRowApi(data);
     if (data.action === 'denyRow')           return denyRowApi(data);
     if (data.action === 'sendConflictEmail') return sendConflictEmailApi(data);
     if (data.action === 'previewOverride')   return previewOverrideApi(data);
@@ -407,7 +409,6 @@ function getPendingRows(e) {
 
   var values     = sheet.getDataRange().getValues();
   var rows       = [];
-  var deleteIdxs = [];  // sheet row indices to delete (1-based)
 
   for (var i = 1; i < values.length; i++) {
     var r  = values[i];
@@ -418,7 +419,6 @@ function getPendingRows(e) {
     var rowDate = dateStr ? new Date(dateStr + 'T00:00:00') : null;
 
     if (rowDate && rowDate < today) {
-      deleteIdxs.push(i + 1);  // values[i] = sheet row i+1
       continue;
     }
 
@@ -440,11 +440,6 @@ function getPendingRows(e) {
     });
   }
 
-  // Delete past rows bottom-up so indices stay valid
-  for (var d = deleteIdxs.length - 1; d >= 0; d--) {
-    sheet.deleteRow(deleteIdxs[d]);
-  }
-
   // Newest first
   rows.sort(function(a, b) { return new Date(b.timestamp) - new Date(a.timestamp); });
   return jsonResp({ rows: rows });
@@ -458,11 +453,16 @@ function approveRowApi(data) {
   if (!isAdminDataAuthorized(data)) return jsonResp({ error: 'Unauthorized' });
   if (!data.id) return jsonResp({ error: 'Missing row ID' });
 
+  return withReservationLock(function() { return approveRowLocked(data); });
+}
+
+function approveRowLocked(data) {
   var sheet = getSheet();
   if (!sheet) return jsonResp({ error: 'Sheet not found' });
 
   var row = findRowById(sheet, data.id);
   if (!row) return jsonResp({ error: 'Request not found' });
+  if (row.status === 'Cancelled') return jsonResp({ error: 'This reservation was cancelled and cannot be changed.' });
 
   var statusCell = sheet.getRange(row.rowIndex, COL.STATUS);
   if (statusCell.getValue() === 'Approved') {
@@ -491,6 +491,7 @@ function approveRowApi(data) {
         startDt, endDt,
         { description: reservationEventDescription(row) }
       );
+      try { evt.setTag(OVERRIDE_TAG_KEY, String(row.id)); } catch (err) {}
       evt.addGuest(row.teacherEmail);
       addSpaceInviteGuests(evt, row.spaceId);
     }
@@ -538,6 +539,96 @@ function approveRowApi(data) {
   return jsonResp({ success: true });
 }
 
+function withReservationLock(work) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    return work();
+  } finally {
+    try { SpreadsheetApp.flush(); } finally { lock.releaseLock(); }
+  }
+}
+
+function cancelRowApi(data) {
+  var session = verifyAdminSession(data && data.adminSession);
+  if (!session.valid) return jsonResp({ error: 'Unauthorized' });
+  if (!data.id) return jsonResp({ error: 'Missing row ID' });
+  return withReservationLock(function() {
+    var sheet = getSheet();
+    var row = sheet && findRowById(sheet, data.id);
+    if (!row) return jsonResp({ error: 'Request not found' });
+    if (row.status === 'Cancelled') return jsonResp({ success: true, cancellation: row.cancellation });
+    if (['Approved', 'Pending', 'CONFLICT', 'CONFLICT - Notified'].indexOf(row.status) < 0) {
+      return jsonResp({ error: 'This reservation cannot be cancelled.' });
+    }
+
+    var log = parseOverrideLog(readOverrideLogCell(sheet, row.rowIndex));
+    var outcome;
+    try {
+      outcome = removeReservationEvent(sheet, row, log && log.reservationEventId);
+    } catch (err) {
+      outcome = 'Check the space calendar. Event removal could not be verified.';
+    }
+    var audit = 'Cancelled by ' + session.email + ' at ' + new Date().toISOString() + '. ' + outcome;
+    sheet.getRange(row.rowIndex, COL.APPROVE).setValue(false);
+    var statusCell = sheet.getRange(row.rowIndex, COL.STATUS);
+    var priorNote = statusCell.getNote();
+    statusCell.setNote(priorNote ? priorNote + '\n' + audit : audit).setBackground('#E5E7EB')
+      .setFontColor('#374151').setFontWeight('bold').setValue('Cancelled');
+    return jsonResp({ success: true, cancellation: statusCell.getNote() });
+  });
+}
+
+function removeReservationEvent(sheet, row, storedId) {
+  var calendarId = getCalendarId(row.spaceId);
+  var calendar = calendarId && CalendarApp.getCalendarById(calendarId);
+  if (!calendar) throw new Error('Calendar unavailable');
+  var start = parseDateTime(row.date, row.startTime);
+  var end = parseDateTime(row.date, row.endTime);
+  var candidates = storedId ? [calendar.getEventById(storedId)].filter(Boolean) : calendar.getEvents(start, end);
+  var matches = candidates.filter(function(event) {
+    if (event.isRecurringEvent() || event.isAllDayEvent()) return false;
+    var tag = event.getTag(OVERRIDE_TAG_KEY);
+    if (tag) return tag === String(row.id);
+    return event.getTitle() === reservationEventTitle(row) &&
+      event.getDescription() === reservationEventDescription(row) &&
+      +event.getStartTime() === +start && +event.getEndTime() === +end;
+  });
+  if (!matches.length) {
+    if (storedId && !candidates.length) return 'Reservation event already absent from the space calendar.';
+    if (!storedId && row.status !== 'Approved' && !candidates.length) return 'No calendar event found.';
+    return 'No verified reservation event found. Check the space calendar.';
+  }
+  var event = matches[0];
+  var legacyMatch = !storedId && !event.getTag(OVERRIDE_TAG_KEY);
+  if (matches.length !== 1 || (legacyMatch && (row.status !== 'Approved' || hasIdenticalApproval(sheet, row)))) {
+    return 'Event ownership is ambiguous. Check the space calendar.';
+  }
+  if (hasAdvancedCalendar()) {
+    // CalendarApp returns an iCalUID. Resolve the API id, including for imported UIDs.
+    var items = Calendar.Events.list(calendarId, { iCalUID: event.getId(), maxResults: 2 }).items || [];
+    if (items.length !== 1 || items[0].recurrence || items[0].recurringEventId) {
+      return 'Calendar event identity could not be verified. Check the space calendar.';
+    }
+    try { Calendar.Events.remove(calendarId, items[0].id, { sendUpdates: 'none' }); }
+    catch (err) { if (!isGoneError(err)) throw err; }
+  } else {
+    event.deleteEvent();
+  }
+  return 'Reservation event removed from the space calendar.';
+}
+
+// Legacy approvals lack row tags, so identical approved requests cannot be distinguished.
+function hasIdenticalApproval(sheet, row) {
+  return sheet.getDataRange().getValues().slice(1).some(function(r) {
+    return String(r[COL.ROW_ID - 1]) !== String(row.id) && r[COL.STATUS - 1] === 'Approved' &&
+      r[COL.SPACE - 1] === row.spaceId && normalizeDate(r[COL.DATE - 1]) === row.date &&
+      normalizeTime(r[COL.START_TIME - 1]) === row.startTime && normalizeTime(r[COL.END_TIME - 1]) === row.endTime &&
+      r[COL.TEACHER_NAME - 1] === row.teacherName && r[COL.SUBMITTED_BY - 1] === row.teacherEmail &&
+      r[COL.GRADE_LEVEL - 1] === row.gradeLevel && r[COL.PURPOSE - 1] === row.purpose;
+  });
+}
+
 // Shared title/description format for reservation events on a space calendar
 // (used by approveRowApi and overrideApproveRowApi so they never drift apart).
 function reservationEventTitle(row) {
@@ -556,11 +647,16 @@ function denyRowApi(data) {
   if (!isAdminDataAuthorized(data)) return jsonResp({ error: 'Unauthorized' });
   if (!data.id) return jsonResp({ error: 'Missing row ID' });
 
+  return withReservationLock(function() { return denyRowLocked(data); });
+}
+
+function denyRowLocked(data) {
   var sheet = getSheet();
   if (!sheet) return jsonResp({ error: 'Sheet not found' });
 
   var row = findRowById(sheet, data.id);
   if (!row) return jsonResp({ error: 'Request not found' });
+  if (row.status === 'Cancelled') return jsonResp({ error: 'This reservation was cancelled and cannot be changed.' });
 
   var reason = (data.reason || '').trim() || 'No reason provided.';
 
@@ -600,11 +696,16 @@ function sendConflictEmailApi(data) {
   if (!isAdminDataAuthorized(data)) return jsonResp({ error: 'Unauthorized' });
   if (!data.id) return jsonResp({ error: 'Missing row ID' });
 
+  return withReservationLock(function() { return sendConflictEmailLocked(data); });
+}
+
+function sendConflictEmailLocked(data) {
   var sheet = getSheet();
   if (!sheet) return jsonResp({ error: 'Sheet not found' });
 
   var row = findRowById(sheet, data.id);
   if (!row) return jsonResp({ error: 'Request not found' });
+  if (row.status === 'Cancelled') return jsonResp({ error: 'This reservation was cancelled and cannot be changed.' });
 
   var conflictEmail = buildEmail(
     'Hi ' + row.teacherName + ',\n\n' +
@@ -666,6 +767,7 @@ function previewOverrideApi(data) {
   if (!sheet) return jsonResp({ error: 'Sheet not found' });
   var row = findRowById(sheet, data.id);
   if (!row) return jsonResp({ error: 'Request not found' });
+  if (row.status === 'Cancelled') return jsonResp({ error: 'This reservation was cancelled and cannot be changed.' });
   if (row.status === 'Denied') return jsonResp({ error: 'This request was denied. Override is not available.' });
 
   // Read-only: nothing below writes to the sheet or any calendar.
@@ -701,6 +803,7 @@ function overrideApproveRowApi(data) {
     if (!sheet) return jsonResp({ error: 'Sheet not found' });
     var row = findRowById(sheet, data.id);
     if (!row) return jsonResp({ error: 'Request not found' });
+    if (row.status === 'Cancelled') return jsonResp({ error: 'This reservation was cancelled and cannot be changed.' });
 
     var log = parseOverrideLog(readOverrideLogCell(sheet, row.rowIndex));
 
@@ -809,7 +912,7 @@ function overrideApproveRowApi(data) {
     overrideLogLine('ERROR row ' + data.id + ': ' + (err && err.message ? err.message : err));
     return jsonResp({ error: 'Override failed: ' + (err && err.message ? err.message : String(err)) + '. It is safe to try again.' });
   } finally {
-    lock.releaseLock();
+    try { SpreadsheetApp.flush(); } finally { lock.releaseLock(); }
   }
 }
 
@@ -891,7 +994,7 @@ function describeOccurrence(item, keepReason) {
 
 function isOwnReservationEvent(item, row, ownIds) {
   var priv = (item.extendedProperties && item.extendedProperties['private']) || {};
-  if (priv[OVERRIDE_TAG_KEY] && String(priv[OVERRIDE_TAG_KEY]) === String(row.id)) return true;
+  if (priv[OVERRIDE_TAG_KEY]) return String(priv[OVERRIDE_TAG_KEY]) === String(row.id);
   for (var i = 0; i < ownIds.length; i++) {
     var own = String(ownIds[i] || '');
     if (!own) continue;
@@ -1497,6 +1600,7 @@ function findRowById(sheet, rowId) {
         status:        r[COL.STATUS          - 1],
         conflictNotes: r[COL.CONFLICT_NOTES  - 1] || '',
         groupId:       String(r[COL.GROUP_ID - 1] || ''),
+        cancellation:  r[COL.STATUS - 1] === 'Cancelled' ? sheet.getRange(i + 1, COL.STATUS).getNote() : '',
         override:      summarizeOverrideLog(parseOverrideLog(r[COL.OVERRIDE_LOG - 1]))
       };
     }
@@ -1590,6 +1694,14 @@ function onEditApprove(e) {
 }
 
 function handleApproval(sheet, row) {
+  return withReservationLock(function() { return handleApprovalLocked(sheet, row); });
+}
+
+function handleApprovalLocked(sheet, row) {
+  if (sheet.getRange(row, COL.STATUS).getValue() === 'Cancelled') {
+    sheet.getRange(row, COL.APPROVE).setValue(false);
+    return;
+  }
   var statusCell = sheet.getRange(row, COL.STATUS);
   if (statusCell.getValue() === 'Approved') return;
 
@@ -1630,6 +1742,7 @@ function handleApproval(sheet, row) {
         parseDateTime(dateStr, startTimeStr), parseDateTime(dateStr, endTimeStr),
         { description: 'Purpose: ' + purpose + '\nRequested by: ' + teacherEmail }
       );
+      try { if (rowData[COL.ROW_ID - 1]) evt.setTag(OVERRIDE_TAG_KEY, String(rowData[COL.ROW_ID - 1])); } catch (err) {}
       evt.addGuest(teacherEmail);
       addSpaceInviteGuests(evt, spaceId);
     }
@@ -1651,6 +1764,14 @@ function handleApproval(sheet, row) {
 }
 
 function handleConflictNotification(sheet, row) {
+  return withReservationLock(function() { return handleConflictNotificationLocked(sheet, row); });
+}
+
+function handleConflictNotificationLocked(sheet, row) {
+  if (sheet.getRange(row, COL.STATUS).getValue() === 'Cancelled') {
+    sheet.getRange(row, COL.NOTIFY_CONFLICT).setValue(false);
+    return;
+  }
   var statusCell = sheet.getRange(row, COL.STATUS);
   if (statusCell.getValue() === 'CONFLICT - Notified') return;
 

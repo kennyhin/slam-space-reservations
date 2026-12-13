@@ -158,6 +158,7 @@ class FakeCalendarWorld {
       Events: {
         list(calId, opts) {
           world.reads.push({ api: 'list', calId, opts });
+          if (opts && opts.iCalUID) return { items: clone(world.cal(calId).singles.filter(ev => ev.iCalUID === opts.iCalUID)) };
           if (!opts || !opts.singleEvents) throw new Error('fake only supports singleEvents:true');
           const from = new Date(opts.timeMin), to = new Date(opts.timeMax);
           return { items: clone(world.liveOn(calId, from, to)) };
@@ -210,6 +211,9 @@ class FakeCalendarWorld {
     const wrap = (calId, ev) => ({
       getId: () => ev.iCalUID,
       getTitle: () => ev.summary,
+      isRecurringEvent: () => !!(ev.recurrence || ev.recurringEventId),
+      isAllDayEvent: () => !!ev.start.date,
+      getTag: key => ev.extendedProperties?.private?.[key] || '',
       getDescription: () => ev.description || '',
       getStartTime: () => ev.start.dateTime ? new Date(ev.start.dateTime) : new Date(ev.start.date + 'T00:00:00'),
       getEndTime: () => ev.end.dateTime ? new Date(ev.end.dateTime) : new Date(ev.end.date + 'T00:00:00'),
@@ -225,12 +229,16 @@ class FakeCalendarWorld {
         real.extendedProperties.private[k] = v;
         return this;
       },
-      deleteEvent() { world.calls.push({ api: 'CalendarApp.deleteEvent', calId, id: ev.id }); throw new Error('override must not use CalendarApp.deleteEvent'); }
+      deleteEvent() { world.calls.push({ api: 'CalendarApp.deleteEvent', calId, id: ev.id }); world.findAny(calId, ev.id).ev.status = 'cancelled'; }
     });
     return {
       getCalendarById(calId) {
         if (!world.calendars[calId]) return null;
         return {
+          getEventById(uid) {
+            const event = world.expanded(calId).find(ev => ev.iCalUID === uid && ev.status !== 'cancelled');
+            return event ? wrap(calId, event) : null;
+          },
           getEvents(from, to) { return world.liveOn(calId, from, to).map(ev => wrap(calId, ev)); },
           createEvent(title, start, end, opts) {
             world.calls.push({ api: 'createEvent', calId, title, start: start.toISOString(), end: end.toISOString(), opts: JSON.parse(JSON.stringify(opts || {})) });
@@ -291,6 +299,7 @@ function loadGas({ sheet, world, withAdvanced = true, lockAvailable = true }) {
       createTextOutput: s => ({ body: s, setMimeType() { return this; } })
     },
     SpreadsheetApp: {
+      flush() {},
       getActiveSpreadsheet: () => ({
         getSheetByName: n => (n === sheet.name ? sheet : null),
         getUrl: () => 'https://example.invalid/sheet'
