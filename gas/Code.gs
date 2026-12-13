@@ -658,7 +658,7 @@ var OVERRIDE_LOG_HEADER = 'Override Log';
 var OVERRIDE_TAG_KEY    = 'slamReservationRowId';
 
 function previewOverrideApi(data) {
-  if (!verifyAdminKey(data.adminKey, data.adminEmail)) return jsonResp({ error: 'Unauthorized' });
+  if (!isAdminDataAuthorized(data)) return jsonResp({ error: 'Unauthorized' });
   if (!data.id) return jsonResp({ error: 'Missing row ID' });
   if (!hasAdvancedCalendar()) return jsonResp({ error: advancedCalendarMissingMessage() });
 
@@ -686,7 +686,8 @@ function previewOverrideApi(data) {
 }
 
 function overrideApproveRowApi(data) {
-  if (!verifyAdminKey(data.adminKey, data.adminEmail)) return jsonResp({ error: 'Unauthorized' });
+  var session = verifyAdminSession(data && data.adminSession);
+  if (!session.valid) return jsonResp({ error: 'Unauthorized' });
   if (!data.id) return jsonResp({ error: 'Missing row ID' });
   if (!hasAdvancedCalendar()) return jsonResp({ error: advancedCalendarMissingMessage() });
 
@@ -737,7 +738,7 @@ function overrideApproveRowApi(data) {
         space: row.spaceId,
         calendarId: cand.calendarId,
         request: { date: row.date, start: row.startTime, end: row.endTime },
-        admin: String(data.adminEmail || ''),
+        admin: session.email,
         startedAt: nowIso,
         state: 'in-progress',
         reservationEventId: '',
@@ -747,7 +748,7 @@ function overrideApproveRowApi(data) {
     }
     log.state = 'in-progress';
     log.runs = log.runs || [];
-    log.runs.push({ at: nowIso, admin: String(data.adminEmail || '') });
+    log.runs.push({ at: nowIso, admin: session.email });
 
     // 1. Record the plan BEFORE mutating anything (so a crash still leaves an audit trail).
     cand.bump.forEach(function(o) {
