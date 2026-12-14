@@ -291,8 +291,15 @@ test('lock busy => no changes; missing advanced service => clear error', () => {
 
 test('unauthorized callers are rejected', () => {
   const s = setup();
-  const r = JSON.parse(s.ctx.doGet({ parameter: { action: 'overrideApproveRow', id: ROW_ID, adminKey: 'wrong', adminEmail: s.adminEmail } }).body);
-  assert.equal(r.error, 'Unauthorized');
+  for (const action of ['previewOverride', 'overrideApproveRow']) {
+    for (const auth of [{}, { adminSession: 'invalid-session' }]) {
+      const data = { action, id: ROW_ID, ...auth };
+      const get = s.ctx.doGet({ parameter: data });
+      const post = s.ctx.doPost({ postData: { contents: JSON.stringify(data) } });
+      assert.equal(JSON.parse(get.body).error, 'Unauthorized');
+      assert.equal(JSON.parse(post.body).error, 'Unauthorized');
+    }
+  }
   assert.equal(mutations(s.world).length, 0);
 });
 

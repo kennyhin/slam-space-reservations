@@ -258,6 +258,8 @@ function nextDay(date) {
 
 // ── Load Code.gs ────────────────────────────────────────────
 
+const { randomUUID } = require('node:crypto');
+
 function loadGas({ sheet, world, withAdvanced = true, lockAvailable = true }) {
   const mail = [];
   const gmailCalls = [];
@@ -266,6 +268,9 @@ function loadGas({ sheet, world, withAdvanced = true, lockAvailable = true }) {
 
   const gmailProxy = new Proxy({}, { get(_, prop) { return (...args) => { gmailCalls.push({ prop, args }); }; } });
 
+  const password = randomUUID();
+  const properties = new Map([['ADMIN_PASSWORD', password]]);
+  const cache = new Map();
   const sandbox = {
     console: { log: (...a) => logs.push(a.join(' ')), error: (...a) => logs.push(a.join(' ')), warn: () => {} },
     Logger: { log: m => logs.push(String(m)) },
@@ -278,7 +283,9 @@ function loadGas({ sheet, world, withAdvanced = true, lockAvailable = true }) {
         releaseLock: () => { lockState.released++; }
       })
     },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: () => null, setProperty: () => {} }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: key => properties.get(key) ?? null, setProperty: (key, value) => properties.set(key, value) }) },
+    CacheService: { getScriptCache: () => ({ get: key => cache.get(key) ?? null, put: (key, value) => cache.set(key, value) }) },
+    Utilities: { getUuid: randomUUID },
     ContentService: {
       MimeType: { JSON: 'json' },
       createTextOutput: s => ({ body: s, setMimeType() { return this; } })
@@ -299,15 +306,16 @@ function loadGas({ sheet, world, withAdvanced = true, lockAvailable = true }) {
   const ctx = vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(CODE_PATH, 'utf8'), ctx, { filename: 'Code.gs' });
 
-  const adminKey = vm.runInContext('ADMIN_KEY', ctx);
   const adminEmail = vm.runInContext('ADMIN_EMAILS[0]', ctx);
+  const { sessionToken: adminSession } = JSON.parse(ctx.adminLoginApi({ email: adminEmail, password }).body);
+  if (!adminSession) throw new Error('Test admin login failed');
   const calendarIds = vm.runInContext('CALENDAR_IDS', ctx);
 
   const call = (fnName, params) => {
-    const out = ctx[fnName](Object.assign({ adminKey, adminEmail }, params));
+    const out = ctx[fnName](Object.assign({ adminSession }, params));
     return JSON.parse(out.body);
   };
-  const get = params => JSON.parse(ctx.doGet({ parameter: Object.assign({ adminKey, adminEmail }, params) }).body);
+  const get = params => JSON.parse(ctx.doGet({ parameter: Object.assign({ adminSession }, params) }).body);
 
   return { ctx, call, get, mail, gmailCalls, logs, lockState, calendarIds, adminEmail };
 }
