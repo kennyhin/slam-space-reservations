@@ -47,9 +47,12 @@ class FakeSheet {
     this.rows[r - 1][c - 1] = v;
   }
   _hook(kind, range, v) { this.hooks.forEach(h => h(kind, range, v)); }
-  getRange(r, c) {
+  getRange(r, c, height = 1, width = 1) {
     if (c > this.maxColumns) throw new Error('Range out of bounds: column ' + c + ' > ' + this.maxColumns);
-    return new FakeRange(this, r, c);
+    const range = new FakeRange(this, r, c);
+    range.getValues = () => Array.from({ length: height }, (_, i) =>
+      Array.from({ length: width }, (_, j) => this._get(r + i, c + j) ?? ''));
+    return range;
   }
   getDataRange() {
     const width = Math.max(...this.rows.map(r => r.length));
