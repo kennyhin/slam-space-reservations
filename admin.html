@@ -169,7 +169,7 @@
     .dash-title { font-family: 'Barlow Condensed', sans-serif; font-size: 26px; font-weight: 700; letter-spacing: 0.02em; }
     .dash-subtitle { font-size: 13px; color: var(--muted); }
 
-    .dash-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 20px; }
+    .dash-stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 20px; }
     @media (max-width: 580px) { .dash-stats { grid-template-columns: repeat(2, 1fr); } }
     .stat-card { background: var(--card); border-radius: 10px; padding: 14px 16px; border: 1.5px solid var(--border); cursor: pointer; transition: border-color 0.15s, box-shadow 0.15s; }
     .stat-card:hover { border-color: #9CA3AF; box-shadow: 0 1px 6px rgba(0,0,0,0.07); }
@@ -330,7 +330,7 @@
     .status-Pending           { background: var(--status-pending-bg);   color: var(--status-pending-fg); }
     .status-CONFLICT          { background: var(--status-conflict-bg);  color: var(--status-conflict-fg); }
     .status-Approved          { background: var(--status-approved-bg);  color: var(--status-approved-fg); }
-    .status-Denied            { background: var(--status-denied-bg);    color: var(--status-denied-fg); }
+    .status-Denied, .status-Cancelled { background: var(--status-denied-bg);    color: var(--status-denied-fg); }
     .status-CONFLICT-Notified { background: var(--status-notified-bg);  color: var(--status-notified-fg); }
 
     .detail-grid { display: grid; grid-template-columns: 110px 1fr; gap: 0; }
@@ -351,6 +351,8 @@
     .btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
     .btn-approve  { background: #16A34A; color: #fff; }
     .btn-deny     { background: #fff; color: #374151; border: 1.5px solid var(--border); }
+    #btn-cancel { min-height: 44px; }
+    #cancel-actions { padding-top: 0; }
     .btn-deny:hover { border-color: #9CA3AF; }
     .btn-conflict { background: #FEF3C7; color: #92400E; border: 1.5px solid #FDE68A; }
     .btn-conflict:hover { border-color: #F59E0B; }
@@ -582,6 +584,9 @@
           <button class="btn btn-deny" id="btn-deny" onclick="showDenialPanel()">❌ Deny Request</button>
           <button class="btn btn-conflict" id="btn-conflict-email" style="display:none;" onclick="handleConflictEmail()">⚠️ Send Conflict Email to Teacher</button>
         </div>
+        <div class="actions" id="cancel-actions" style="display:none">
+          <button class="btn btn-deny" id="btn-cancel" onclick="cancelReservation()">Cancel Reservation</button>
+        </div>
         <div class="actioned-msg" id="actioned-msg" style="display:none;"></div>
       </div>
     </div>
@@ -767,6 +772,7 @@ function renderDashboard() {
     { label: 'Pending',   value: pending,   key: 'Pending',   cls: '' },
     { label: 'Conflicts', value: conflicts, key: 'CONFLICT',  cls: 'red' },
     { label: 'Approved',  value: approved,  key: 'Approved',  cls: '' },
+    { label: 'Cancelled', value: allRows.filter(r => r.status === 'Cancelled').length, key: 'Cancelled', cls: '' },
     { label: 'Denied',    value: denied,    key: 'Denied',    cls: '' },
   ];
   document.getElementById('dash-stats').innerHTML = stats.map(s =>
@@ -968,6 +974,7 @@ function getReviewRows() {
   // CONFLICT - Notified is resolved — exclude it from Needs Review
   const rows = allRows.filter(r =>
     r.status !== 'Approved' &&
+    r.status !== 'Cancelled' &&
     r.status !== 'Denied' &&
     r.status !== 'CONFLICT - Notified'
   );
@@ -992,7 +999,7 @@ function filterByStatus(key) {
   } else {
     activeFilter = key;
     // Approved / Denied only appear in All tab
-    if (key === 'Approved' || key === 'Denied') {
+    if (key === 'Approved' || key === 'Denied' || key === 'Cancelled') {
       activeTab = 'all';
       document.getElementById('tab-review').classList.remove('active');
       document.getElementById('tab-all').classList.add('active');
@@ -1063,7 +1070,8 @@ function renderList(rows) {
     const safeId = esc(groupId);
     _groupData[safeId] = groupRows;
 
-    let statusSummary = '';
+    const cancelled = groupRows.filter(r => r.status === 'Cancelled').length;
+    let statusSummary = cancelled ? `<span class="status-badge status-Cancelled">${cancelled} Cancelled</span> ` : '';
     if (conflicts) statusSummary += `<span class="status-badge status-CONFLICT">${conflicts} Conflict${conflicts > 1 ? 's' : ''}</span> `;
     if (pending)   statusSummary += `<span class="status-badge status-Pending">${pending} Pending</span> `;
     if (approved)  statusSummary += `<span class="status-badge status-Approved">${approved} Approved</span>`;
@@ -1075,7 +1083,7 @@ function renderList(rows) {
 
     const dateRange  = formatDateShort(first.date) + ' – ' + formatDateShort(last.date);
     const innerCards = groupRows.map(r => {
-      const canSelect = r.status !== 'Approved' && r.status !== 'Denied';
+      const canSelect = r.status !== 'Approved' && r.status !== 'Denied' && r.status !== 'Cancelled';
       return `<div class="req-card-wrapper">
         <input type="checkbox" class="row-checkbox"
           id="cb-${esc(r.id)}" data-row-id="${esc(r.id)}" data-status="${esc(r.status)}"
@@ -1303,17 +1311,35 @@ function renderRequest() {
     setStatusBadge('Approved', 'Approved (Override)');
   }
 
-  if (r.status === 'Approved' || r.status === 'Denied' || r.status === 'CONFLICT - Notified') {
+  document.getElementById('cancel-actions').style.display = ['Pending', 'CONFLICT'].includes(r.status) ? 'flex' : 'none';
+  if (r.status === 'Cancelled' || r.status === 'Approved' || r.status === 'Denied' || r.status === 'CONFLICT - Notified') {
     showActionedState(r.status);
   }
 }
 
+async function cancelReservation() {
+  if (!confirm('Cancel this reservation? This cannot be undone. No email will be sent.')) return;
+  setButtonsLoading(true);
+  try {
+    const response = await apiGet({ action: 'cancelRow', id: rowId });
+    const result = await response.json();
+    if (!result.success) throw new Error(result.error || 'Cancellation could not be confirmed.');
+    window.location.reload();
+  } catch (err) {
+    alert(err.message);
+    setButtonsLoading(false);
+  }
+}
+
 function showActionedState(status) {
+  document.getElementById('cancel-actions').style.display = ['Approved', 'CONFLICT - Notified'].includes(status) ? 'flex' : 'none';
+  document.getElementById('btn-cancel').disabled = false;
   document.getElementById('action-buttons').style.display = 'none';
   document.getElementById('denial-panel').style.display   = 'none';
   const msg     = document.getElementById('actioned-msg');
   msg.style.display = 'block';
   const configs = {
+    'Cancelled': { icon: '', title: 'Reservation Cancelled', text: rowData.cancellation || '' },
     'Approved':            { icon: '✅', title: 'Already Approved',  text: 'This reservation has been approved and the teacher has been notified.' },
     'Denied':              { icon: '❌', title: 'Already Denied',    text: 'This reservation has been denied and the teacher has been notified.' },
     'CONFLICT - Notified': { icon: '⚠️', title: 'Conflict Notified', text: 'The teacher has been emailed about this conflict.' }
@@ -1326,7 +1352,7 @@ function showActionedState(status) {
     };
   }
   const c = configs[status] || { icon: 'ℹ️', title: status, text: '' };
-  msg.innerHTML = `<div class="actioned-icon">${c.icon}</div><h3>${c.title}</h3><p>${c.text}</p>`;
+  msg.innerHTML = `<div class="actioned-icon">${c.icon}</div><h3>${c.title}</h3><p>${esc(c.text)}</p>`;
 }
 
 // ── Approve ───────────────────────────────────────────────
@@ -1500,7 +1526,7 @@ async function loadCalendarEvents() {
     }
 
     // Approved via override: the real event is on the calendar, so skip the placeholder.
-    if (ownEventShown) return;
+    if (ownEventShown || rowData.status === 'Cancelled') return;
 
     // The pending request — purple so it stands apart from space colors
     const reqStart = new Date(rowData.date + 'T' + rowData.startTime);
@@ -1712,7 +1738,7 @@ function apiGet(params) {
 }
 
 function setButtonsLoading(loading) {
-  ['btn-approve', 'btn-override', 'btn-deny', 'btn-conflict-email'].forEach(id => {
+  ['btn-cancel', 'btn-approve', 'btn-override', 'btn-deny', 'btn-conflict-email'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.disabled = loading;
   });
