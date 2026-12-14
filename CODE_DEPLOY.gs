@@ -69,6 +69,20 @@ const COL = {
 // DATE / TIME HELPERS
 // ============================================================
 
+function isCafeSpace(spaceId, spaceLabel) {
+  return /cafe/i.test(spaceId) || /cafe/i.test(spaceLabel);
+}
+
+function cafeCleanupReminder() {
+  return `A FRIENDLY CLEANUP REMINDER FOR THE CAFE
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Thanks for helping us keep the Cafe nice for everyone! When you're done:
+• Please leave the space clean and pick up any spills.
+• If there's food in the trash cans, please tie up the bag before you leave, then set it outside or in the hallway so the cleaning crew can grab it.
+• Please never leave trash cans open overnight or over the weekend, because open food draws mites and bugs.
+Thank you!`;
+}
+
 function formatDateLong(dateStr) {
   if (!dateStr) return '';
   try {
@@ -269,6 +283,7 @@ function handleFormSubmission(data) {
       '━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n' +
       'Each date will be individually reviewed. You will receive a separate email per date.';
   }
+  if (isCafeSpace(data.space, spaceName)) teacherBody += '\n\n' + cafeCleanupReminder();
   MailApp.sendEmail({ to: auth.email, subject: teacherSubject, body: teacherBody });
 
   // ── FYI: other spaces on same date ───────────────────────
@@ -533,6 +548,7 @@ function approveRowLocked(data) {
       'This reservation is now on the SLAM Reservations calendar.\n' +
       (calNote ? '\nNote: ' + calNote + '\n' : '') +
       fyiSection +
+      (isCafeSpace(row.spaceId, row.spaceName) ? '\n' + cafeCleanupReminder() + '\n' : '') +
       '\n— SLAM Athletics Administration'
   });
 
@@ -1759,6 +1775,7 @@ function handleApprovalLocked(sheet, row) {
       'Space: ' + spaceName + ' | Date: ' + formatDateLong(dateStr) +
       ' | Time: ' + formatTime12(startTimeStr) + ' – ' + formatTime12(endTimeStr) + '\n\n' +
       (calNote ? 'Note: ' + calNote + '\n\n' : '') +
+      (isCafeSpace(spaceId, spaceName) ? cafeCleanupReminder() + '\n\n' : '') +
       '— SLAM Athletics Administration'
   });
 }
